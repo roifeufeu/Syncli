@@ -12,6 +12,7 @@ import {
   loadGoogleDraft,
   clearGoogleDraft,
 } from "../lib/oauthDraft";
+import { prepareUploadQueue, appendGroupFields } from "../lib/uploadGrouping";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_IMAGES = 10;
@@ -538,7 +539,7 @@ function SendClipboard({
         return;
       }
 
-      const queue = [...imagesRef.current];
+      const queue = prepareUploadQueue([...imagesRef.current]);
       const sentIds = new Set();
       const failedNames = [];
       let firstError = "";
@@ -547,6 +548,8 @@ function SendClipboard({
       for (const item of queue) {
         const formData = new FormData();
         formData.append("image", item.file);
+
+        appendGroupFields(formData, item);
 
         try {
           const response = await fetch(

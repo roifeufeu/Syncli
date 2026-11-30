@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const { getStorageUsage, requireStorageQuota } = require("./storageQuota");
+const { prepareGroupData } = require("./grouping");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -544,6 +545,16 @@ app.post(
       },
     );
 
+    // Préparer les informations du groupe si l'image fait partie d'un envoi multiple.
+    const groupResult = await prepareGroupData(userSupabase, user.id, req.body);
+
+    if (groupResult.error) {
+      return res.status(groupResult.status).json({
+        success: false,
+        error: groupResult.error,
+      });
+    }
+
     const fileName = `${crypto.randomUUID()}.${detectedType.ext}`;
     const storagePath = `${user.id}/${fileName}`;
 
@@ -572,6 +583,7 @@ app.post(
         original_filename: req.file.originalname,
         mime_type: detectedType.mime,
         file_size: req.file.size,
+        ...groupResult.fields,
       })
       .select()
       .single();
@@ -673,6 +685,21 @@ app.post(
       },
     );
 
+    // Préparer les informations du groupe si le fichier
+    // appartient à un envoi multiple.
+    const groupResult = await prepareGroupData(
+      userSupabase,
+      req.user.id,
+      req.body,
+    );
+
+    if (groupResult.error) {
+      return res.status(groupResult.status).json({
+        success: false,
+        error: groupResult.error,
+      });
+    }
+
     const fileName = `${crypto.randomUUID()}${extension}`;
     const storagePath = `${req.user.id}/${fileName}`;
 
@@ -703,6 +730,7 @@ app.post(
         original_filename: req.file.originalname,
         mime_type: mimeType,
         file_size: req.file.size,
+        ...groupResult.fields,
       })
       .select()
       .single();
