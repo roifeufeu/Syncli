@@ -6,16 +6,19 @@ import {
   useState,
 } from "react";
 import { supabase } from "../lib/supabase";
-import { ImagePlus, FileUp, FileText, Send, X } from "lucide-react";
+import { ImagePlus, FileUp, Send, X } from "lucide-react";
 import {
   saveGoogleDraft,
   loadGoogleDraft,
   clearGoogleDraft,
 } from "../lib/oauthDraft";
-import { prepareUploadQueue, appendGroupFields } from "../lib/uploadGrouping";
+
+import { sendUploadBatch } from "../lib/uploadBatch";
+
+import SelectedDocuments from "./SelectedDocuments";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
-const MAX_IMAGES = 10;
+const MAX_FILES = 10;
 const ALLOWED_IMAGE_TYPES = [
   "image/jpeg",
   "image/png",
@@ -24,7 +27,6 @@ const ALLOWED_IMAGE_TYPES = [
 ];
 
 const MAX_DOCUMENT_SIZE = 20 * 1000 * 1000;
-const MAX_DOCUMENTS = 10;
 
 const ALLOWED_DOCUMENT_EXTENSIONS = [
   "pdf",
@@ -55,6 +57,7 @@ function SendClipboard({
   const sendingRef = useRef(false);
   const imagesRef = useRef([]);
   const documentsRef = useRef([]);
+  const selectionOrderRef = useRef(0);
   const documentInputRef = useRef(null);
 
   useImperativeHandle(
@@ -161,17 +164,10 @@ function SendClipboard({
   const addDocuments = (files) => {
     if (sendingRef.current || files.length === 0) return;
 
-    if (imagesRef.current.length > 0) {
-      setMessage(
-        "Termine ou annule l'envoi des images avant de sélectionner des fichiers.",
-      );
-      return;
-    }
-
     const previous = documentsRef.current;
 
-    if (previous.length + files.length > MAX_DOCUMENTS) {
-      setMessage(`Vous pouvez sélectionner ${MAX_DOCUMENTS} fichiers maximum.`);
+    if (imagesRef.current.length + previous.length + files.length > MAX_FILES) {
+      setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
       return;
     }
 
@@ -195,6 +191,7 @@ function SendClipboard({
     const newDocuments = files.map((file) => ({
       id: crypto.randomUUID(),
       file,
+      selectionOrder: selectionOrderRef.current++,
     }));
 
     updateDocuments([...previous, ...newDocuments]);
@@ -259,19 +256,13 @@ function SendClipboard({
     (files) => {
       if (sendingRef.current || files.length === 0) return;
 
-      if (documentsRef.current.length > 0) {
-        setMessage(
-          "Termine ou annule l'envoi des fichiers avant de sélectionner des images.",
-        );
-        return;
-      }
-
       const previous = imagesRef.current;
 
-      if (previous.length + files.length > MAX_IMAGES) {
-        setMessage(
-          `Vous pouvez sélectionner ${MAX_IMAGES} images maximum à la fois.`,
-        );
+      if (
+        previous.length + documentsRef.current.length + files.length >
+        MAX_FILES
+      ) {
+        setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
         return;
       }
 
@@ -299,6 +290,7 @@ function SendClipboard({
         id: crypto.randomUUID(),
         file,
         previewUrl: URL.createObjectURL(file),
+        selectionOrder: selectionOrderRef.current++,
       }));
 
       updateImages([...previous, ...newImages]);
@@ -445,6 +437,14 @@ function SendClipboard({
     setPreviewId(null);
   };
 
+  // Annuler toute la sélection : images et documents.
+  const clearSelection = () => {
+    if (sendingRef.current) return;
+
+    clearImages();
+    clearDocuments();
+  };
+
   // Envoi de texte : comportement de la V1 conservé.
   const sendText = async () => {
     if (sendingRef.current || !text.trim()) return;
@@ -512,10 +512,24 @@ function SendClipboard({
   };
 
   // Envoi des images une par une avec notre route existante.
-  const sendImages = async () => {
-    if (imagesRef.current.length === 0 || sendingRef.current) {
-      return;
-    }
+
+  // Envoi commun : images, documents ou sélection mixte.
+  const sendFiles = async () => {
+    if (sendingRef.current) return;
+
+    // Réunir les fichiers en conservant leur ordre de sélection.
+    const selectedFiles = [
+      ...imagesRef.current.map((item) => ({
+        ...item,
+        kind: "image",
+      })),
+      ...documentsRef.current.map((item) => ({
+        ...item,
+        kind: "file",
+      })),
+    ].sort((a, b) => (a.selectionOrder ?? 0) - (b.selectionOrder ?? 0));
+
+    if (selectedFiles.length === 0) return;
 
     if (!isAuthenticated) {
       onAuthRequired?.();
@@ -533,200 +547,78 @@ function SendClipboard({
       } = await supabase.auth.getSession();
 
       if (sessionError || !session) {
-        setMessage(
-          "Impossible de vérifier la session. Reconnecte-toi puis réessaie.",
-        );
+        setMessage("Session indisponible. Reconnecte-toi puis réessaie.");
         return;
       }
 
-      const queue = prepareUploadQueue([...imagesRef.current]);
-      const sentIds = new Set();
-      const failedNames = [];
-      let firstError = "";
-      let sessionExpired = false;
+      // La logique réseau est désormais dans uploadBatch.js.
+      const { queue, sentIds, failedNames, firstError, sessionExpired } =
+        await sendUploadBatch(
+          selectedFiles,
+          session.access_token,
+          import.meta.env.VITE_API_URL,
+        );
 
-      for (const item of queue) {
-        const formData = new FormData();
-        formData.append("image", item.file);
-
-        appendGroupFields(formData, item);
-
-        try {
-          const response = await fetch(
-            `${import.meta.env.VITE_API_URL}/items/image`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${session.access_token}`,
-              },
-              body: formData,
-            },
-          );
-
-          if (response.status === 401) {
-            sessionExpired = true;
-            break;
-          }
-
-          if (!response.ok) {
-            const data = await response.json().catch(() => ({}));
-
-            failedNames.push(item.file.name);
-
-            if (!firstError) {
-              firstError = data.error || "Erreur lors de l'envoi";
-            }
-
-            continue;
-          }
-          sentIds.add(item.id);
-        } catch {
-          failedNames.push(item.file.name);
-        }
-      }
-
-      // On conserve uniquement les images non envoyées.
-      const remaining = queue.filter((item) => !sentIds.has(item.id));
-
+      // Libérer les aperçus des images envoyées.
       queue
-        .filter((item) => sentIds.has(item.id))
+        .filter((item) => item.kind === "image" && sentIds.has(item.id))
         .forEach((item) => {
           URL.revokeObjectURL(item.previewUrl);
         });
 
-      updateImages(remaining);
+      // Garder uniquement les fichiers non envoyés.
+      // Leurs informations de groupe sont conservées pour un réessai.
+      const remaining = queue.filter((item) => !sentIds.has(item.id));
 
+      updateImages(remaining.filter((item) => item.kind === "image"));
+
+      updateDocuments(remaining.filter((item) => item.kind === "file"));
       if (sentIds.size > 0) {
         onItemAdded?.();
       }
 
       if (sessionExpired) {
         setMessage(
-          `${sentIds.size} image(s) envoyée(s). Session expirée : reconnecte-toi avant de réessayer.`,
+          `${sentIds.size} fichier(s) envoyé(s). Session expirée : reconnecte-toi pour réessayer.`,
         );
       } else if (failedNames.length > 0) {
         setMessage(
-          `${sentIds.size} image(s) envoyée(s), ${failedNames.length} échec(s). ${firstError} Les images non envoyées restent sélectionnées.`,
+          `${sentIds.size} fichier(s) envoyé(s), ${failedNames.length} échec(s). ` +
+            `${firstError}. Fichiers non envoyés : ${failedNames.join(", ")}.`,
         );
       } else {
+        const onlyImages = queue.every((item) => item.kind === "image");
+
         setMessage(
-          sentIds.size === 1 ? "Image enregistrée" : "Images enregistrées",
+          onlyImages
+            ? sentIds.size === 1
+              ? "Image enregistrée"
+              : "Images enregistrées"
+            : sentIds.size === 1
+              ? "Fichier enregistré"
+              : "Fichiers enregistrés",
         );
       }
-    } catch {
-      setMessage("Impossible de contacter le serveur ou de traiter sa réponse");
+    } catch (error) {
+      console.error("Erreur d'envoi :", error);
+      setMessage("Impossible de traiter l'envoi des fichiers.");
     } finally {
       sendingRef.current = false;
       setIsSending(false);
     }
   };
 
-  const sendDocuments = async () => {
-    if (documentsRef.current.length === 0 || sendingRef.current) {
-      return;
-    }
+  const totalSize = [...images, ...documents].reduce(
+    (sum, item) => sum + item.file.size,
+    0,
+  );
 
-    if (!isAuthenticated) {
-      onAuthRequired?.();
-      return;
-    }
+  const selectedCount = images.length + documents.length;
 
-    sendingRef.current = true;
-    setIsSending(true);
-    setMessage("");
-
-    try {
-      const {
-        data: { session },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-
-      if (sessionError || !session) {
-        setMessage(
-          "Impossible de vérifier la session. Reconnecte-toi puis réessaie.",
-        );
-        return;
-      }
-
-      const queue = [...documentsRef.current];
-      const sentIds = new Set();
-      const failedNames = [];
-      let sessionExpired = false;
-      let firstError = "";
-
-      for (const item of queue) {
-        const formData = new FormData();
-
-        // Correspond au champ attendu par Multer dans /items/file.
-        formData.append("file", item.file);
-
-        try {
-          const response = await fetch(
-            `${import.meta.env.VITE_API_URL}/items/file`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${session.access_token}`,
-              },
-              body: formData,
-            },
-          );
-
-          if (response.status === 401) {
-            sessionExpired = true;
-            break;
-          }
-
-          if (!response.ok) {
-            const data = await response.json().catch(() => ({}));
-
-            if (!firstError) {
-              firstError = data.error || "Erreur lors de l'envoi";
-            }
-
-            failedNames.push(item.file.name);
-            continue;
-          }
-
-          sentIds.add(item.id);
-        } catch {
-          failedNames.push(item.file.name);
-
-          if (!firstError) {
-            firstError = "Impossible de contacter le serveur";
-          }
-        }
-      }
-
-      // Conserver les fichiers qui n'ont pas été envoyés.
-      updateDocuments(queue.filter((item) => !sentIds.has(item.id)));
-
-      if (sentIds.size > 0) {
-        onItemAdded?.();
-      }
-
-      if (sessionExpired) {
-        setMessage(
-          `${sentIds.size} fichier(s) envoyé(s). Session expirée : reconnecte-toi avant de réessayer.`,
-        );
-      } else if (failedNames.length > 0) {
-        setMessage(
-          `${sentIds.size} fichier(s) envoyé(s), ${failedNames.length} échec(s). ${firstError}. Les fichiers non envoyés restent sélectionnés.`,
-        );
-      } else {
-        setMessage(
-          sentIds.size === 1 ? "Fichier enregistré" : "Fichiers enregistrés",
-        );
-      }
-    } catch {
-      setMessage("Impossible de traiter l'envoi des fichiers");
-    } finally {
-      sendingRef.current = false;
-      setIsSending(false);
-    }
-  };
-
-  const totalSize = images.reduce((sum, item) => sum + item.file.size, 0);
+  const sendButtonLabel =
+    images.length > 0 && documents.length === 0
+      ? `Envoyer ${selectedCount} image${selectedCount > 1 ? "s" : ""}`
+      : `Envoyer ${selectedCount} fichier${selectedCount > 1 ? "s" : ""}`;
 
   const sizeInMo = (bytes) =>
     (bytes / (1024 * 1024)).toLocaleString("fr-FR", {
@@ -941,7 +833,7 @@ function SendClipboard({
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-60"
               >
                 <Send size={17} />
-                {isSending ? "Envoi en cours..." : "Envoyer le texte"}
+                {isSending ? "Envoi en cours..." : sendButtonLabel}
               </button>
             </div>
           </>
@@ -998,23 +890,47 @@ function SendClipboard({
               ))}
             </div>
 
+            {/* Documents présents dans la même sélection */}
+            {documents.length > 0 && (
+              <div className="mt-4">
+                <SelectedDocuments
+                  documents={documents}
+                  removeDocument={removeDocument}
+                  isSending={isSending}
+                  sizeInMo={sizeInMo}
+                />
+              </div>
+            )}
+
             {/* Compteur et ajout */}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500 dark:text-zinc-400">
               <span>
-                {images.length} / {MAX_IMAGES} images · {sizeInMo(totalSize)} Mo
-                au total
+                {images.length + documents.length} / {MAX_FILES} éléments ·{" "}
+                {sizeInMo(totalSize)} Mo au total
               </span>
 
-              {images.length < MAX_IMAGES && (
-                <button
-                  type="button"
-                  onClick={chooseImage}
-                  disabled={isSending}
-                  className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
-                >
-                  <ImagePlus size={17} />
-                  Ajouter des images
-                </button>
+              {images.length + documents.length < MAX_FILES && (
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={chooseImage}
+                    disabled={isSending}
+                    className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    <ImagePlus size={17} />
+                    Ajouter des images
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={chooseDocument}
+                    disabled={isSending}
+                    className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    <FileUp size={17} />
+                    Ajouter des fichiers
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1022,7 +938,7 @@ function SendClipboard({
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={clearImages}
+                onClick={clearSelection}
                 disabled={isSending}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
               >
@@ -1032,76 +948,55 @@ function SendClipboard({
 
               <button
                 type="button"
-                onClick={sendImages}
+                onClick={sendFiles}
                 disabled={isSending}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
               >
                 <Send size={17} />
-                {isSending
-                  ? "Envoi en cours..."
-                  : `Envoyer ${images.length} image${
-                      images.length > 1 ? "s" : ""
-                    }`}
+                {isSending ? "Envoi en cours..." : sendButtonLabel}
               </button>
             </div>
           </>
         ) : (
           <>
             {/* Liste des documents sélectionnés */}
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-zinc-700 dark:bg-zinc-800">
-              {documents.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900"
-                >
-                  <FileText size={24} className="shrink-0 text-blue-600" />
-
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="truncate text-sm font-medium text-slate-800 dark:text-zinc-100"
-                      title={item.file.name}
-                    >
-                      {item.file.name}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-                      {sizeInMo(item.file.size)} Mo
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => removeDocument(item.id)}
-                    disabled={isSending}
-                    aria-label={`Retirer ${item.file.name}`}
-                    className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-red-950/30 dark:hover:text-red-400"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-              ))}
-            </div>
+            {/* Liste des documents sélectionnés */}
+            <SelectedDocuments
+              documents={documents}
+              removeDocument={removeDocument}
+              isSending={isSending}
+              sizeInMo={sizeInMo}
+            />
 
             {/* Compteur et ajout */}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500 dark:text-zinc-400">
               <span>
-                {documents.length} / {MAX_DOCUMENTS} fichiers ·{" "}
-                {sizeInMo(
-                  documents.reduce((sum, item) => sum + item.file.size, 0),
-                )}{" "}
-                Mo au total
+                {images.length + documents.length} / {MAX_FILES} éléments ·{" "}
+                {sizeInMo(totalSize)} Mo au total
               </span>
 
-              {documents.length < MAX_DOCUMENTS && (
-                <button
-                  type="button"
-                  onClick={chooseDocument}
-                  disabled={isSending}
-                  className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
-                >
-                  <FileUp size={17} />
-                  Ajouter des fichiers
-                </button>
+              {images.length + documents.length < MAX_FILES && (
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={chooseImage}
+                    disabled={isSending}
+                    className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    <ImagePlus size={17} />
+                    Ajouter des images
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={chooseDocument}
+                    disabled={isSending}
+                    className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    <FileUp size={17} />
+                    Ajouter des fichiers
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1109,7 +1004,7 @@ function SendClipboard({
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={clearDocuments}
+                onClick={clearSelection}
                 disabled={isSending}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
               >
@@ -1119,16 +1014,12 @@ function SendClipboard({
 
               <button
                 type="button"
-                onClick={sendDocuments}
+                onClick={sendFiles}
                 disabled={isSending}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
               >
                 <Send size={17} />
-                {isSending
-                  ? "Envoi en cours..."
-                  : `Envoyer ${documents.length} fichier${
-                      documents.length > 1 ? "s" : ""
-                    }`}
+                {isSending ? "Envoi en cours..." : sendButtonLabel}
               </button>
             </div>
           </>
