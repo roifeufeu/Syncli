@@ -383,26 +383,48 @@ function SendClipboard({
 
     if (droppedFiles.length === 0) return;
 
-    // Séparer les images des autres fichiers.
-    const imageFiles = droppedFiles.filter((file) =>
-      file.type.startsWith("image/"),
-    );
+    // Vérifier la limite globale avant d'ajouter quoi que ce soit.
+    const currentCount = imagesRef.current.length + documentsRef.current.length;
 
-    const documentFiles = droppedFiles.filter(
-      (file) => !file.type.startsWith("image/"),
-    );
-
-    // Ne pas mélanger deux modes d'envoi.
-    if (imageFiles.length > 0 && documentFiles.length > 0) {
-      setMessage("Dépose les images et les documents séparément.");
+    if (currentCount + droppedFiles.length > MAX_FILES) {
+      setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
       return;
     }
 
-    // Réutiliser les validations existantes.
-    if (imageFiles.length > 0) {
-      addImages(imageFiles);
-    } else {
-      addDocuments(documentFiles);
+    // Valider tous les fichiers avant de modifier la sélection.
+    for (const file of droppedFiles) {
+      if (file.type.startsWith("image/")) {
+        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+          setMessage(`Format d'image non autorisé : ${file.name}`);
+          return;
+        }
+
+        if (file.size > MAX_IMAGE_SIZE) {
+          setMessage(`Image trop volumineuse : ${file.name} (10 Mo maximum).`);
+          return;
+        }
+      } else {
+        const extension = file.name.split(".").pop().toLowerCase();
+
+        if (!ALLOWED_DOCUMENT_EXTENSIONS.includes(extension)) {
+          setMessage(`Format de fichier non autorisé : ${file.name}`);
+          return;
+        }
+
+        if (file.size > MAX_DOCUMENT_SIZE) {
+          setMessage(`Fichier trop volumineux : ${file.name} (20 Mo maximum).`);
+          return;
+        }
+      }
+    }
+
+    // Ajouter les fichiers dans l'ordre exact du dépôt.
+    for (const file of droppedFiles) {
+      if (file.type.startsWith("image/")) {
+        addImages([file]);
+      } else {
+        addDocuments([file]);
+      }
     }
   };
 

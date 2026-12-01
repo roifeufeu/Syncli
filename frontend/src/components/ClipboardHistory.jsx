@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import HistoryImageViewer from "./HistoryImageViewer";
 
 function expirationLabel(expiresAt) {
   if (!expiresAt) return null;
@@ -82,6 +83,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
   const [editingId, setEditingId] = useState(null);
   const [draftText, setDraftText] = useState("");
   const [savingId, setSavingId] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
 
   // Partager les éléments avec App pour calculer le stockage localement.
   useEffect(() => {
@@ -480,6 +482,8 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
 
       setMessage("Élément supprimé");
       await loadHistory();
+
+      return true;
     } catch (error) {
       if (error instanceof TypeError) {
         setMessage("Impossible de contacter le serveur. Réessaie.");
@@ -737,11 +741,18 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
                     {/* Miniature */}
                     <div className="flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-zinc-800 sm:h-32 sm:w-44">
                       {item.image_url ? (
-                        <img
-                          src={item.image_url}
-                          alt={item.original_filename || "Image"}
-                          className="h-full w-full object-contain"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setPreviewImage(item)}
+                          aria-label={`Agrandir ${item.original_filename || "l'image"}`}
+                          className="flex h-full w-full cursor-pointer items-center justify-center"
+                        >
+                          <img
+                            src={item.image_url}
+                            alt={item.original_filename || "Image"}
+                            className="h-full w-full object-contain"
+                          />
+                        </button>
                       ) : (
                         <ImageIcon
                           size={32}
@@ -956,6 +967,23 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
           })}
         </div>
       )}
+
+      {/* Visionneuse des images de l'historique */}
+      <HistoryImageViewer
+        image={previewImage}
+        onClose={() => setPreviewImage(null)}
+        onDownload={downloadFile}
+        onDelete={async (id) => {
+          if (!window.confirm("Supprimer cette image ?")) return;
+
+          const deleted = await deleteItem(id);
+
+          if (deleted) {
+            setPreviewImage(null);
+          }
+        }}
+        deletingId={deletingId}
+      />
     </div>
   );
 }
