@@ -58,9 +58,9 @@ function GroupedHistoryCard({
   };
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
+    <article className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
       {/* Titre du groupe */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-slate-900 dark:text-zinc-100">
           {group.title}
         </h3>
@@ -85,7 +85,7 @@ function GroupedHistoryCard({
         )}
 
         <div className="min-w-0 flex-1">
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+          <div className="grid max-w-[480px] grid-cols-3 gap-2 sm:grid-cols-5">
             {visibleFiles.map((item) => {
               const isImage = item.type === "image";
               const url = isImage ? item.image_url : item.file_url;
@@ -184,13 +184,13 @@ function GroupedHistoryCard({
       </div>
 
       {/* Dates */}
-      <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-500 dark:text-zinc-400">
+      <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500 dark:text-zinc-400">
         <span>{formatAge(group.created_at)}</span>
         <span>{formatExpiration(group.expires_at)}</span>
       </div>
 
       {/* Actions du groupe */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-zinc-800">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-zinc-800">
         <button
           type="button"
           onClick={() => onDownloadAll(items)}

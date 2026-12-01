@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import HistoryImageViewer from "./HistoryImageViewer";
+import GroupedHistoryCard from "./GroupedHistoryCard";
+import { groupHistoryItems } from "../lib/groupHistory";
 
 function expirationLabel(expiresAt) {
   if (!expiresAt) return null;
@@ -80,6 +82,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
   const [loading, setLoading] = useState(true);
   const deletingRef = useRef(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [deletingGroupId, setDeletingGroupId] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [draftText, setDraftText] = useState("");
   const [savingId, setSavingId] = useState(null);
@@ -496,6 +499,104 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
     }
   };
 
+  // Télécharger séparément tous les fichiers d'un groupe.
+  const downloadGroupFiles = async (groupItems) => {
+    const unavailable = groupItems.filter(
+      (item) => !(item.image_url || item.file_url),
+    );
+
+    if (unavailable.length > 0) {
+      setMessage(
+        `${unavailable.length} fichier(s) indisponible(s) au téléchargement.`,
+      );
+    }
+
+    for (const item of groupItems) {
+      const url = item.image_url || item.file_url;
+
+      if (!url) continue;
+
+      await downloadFile(url, item.original_filename);
+    }
+  };
+
+  // Supprimer tous les fichiers d'un groupe.
+  const deleteGroup = async (group) => {
+    if (deletingRef.current) return;
+
+    const confirmed = window.confirm(
+      `Supprimer les ${group.items.length} fichiers de ce groupe ?`,
+    );
+
+    if (!confirmed) return;
+
+    deletingRef.current = true;
+    setDeletingGroupId(group.groupId);
+    setMessage("");
+
+    let deletedCount = 0;
+    let sessionExpired = false;
+
+    try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session) {
+        throw new Error("Session indisponible. Reconnecte-toi.");
+      }
+
+      // Réutiliser la route de suppression individuelle existante.
+      for (const item of group.items) {
+        try {
+          const response = await fetch(
+            `${import.meta.env.VITE_API_URL}/items/${item.id}`,
+            {
+              method: "DELETE",
+              headers: {
+                Authorization: `Bearer ${session.access_token}`,
+              },
+            },
+          );
+
+          if (response.status === 401) {
+            sessionExpired = true;
+            break;
+          }
+
+          if (response.ok) {
+            deletedCount++;
+          }
+        } catch (error) {
+          console.error("Erreur suppression fichier du groupe :", error);
+        }
+      }
+
+      await loadHistory();
+
+      if (sessionExpired) {
+        setMessage("Session expirée. Reconnecte-toi pour continuer.");
+      } else if (deletedCount === group.items.length) {
+        setMessage("Groupe supprimé");
+      } else {
+        setMessage(
+          `${deletedCount}/${group.items.length} fichiers supprimés. ` +
+            "Certains fichiers n'ont pas pu être supprimés.",
+        );
+      }
+    } catch (error) {
+      if (deletedCount > 0) {
+        await loadHistory();
+      }
+
+      setMessage(error.message || "Impossible de supprimer le groupe.");
+    } finally {
+      deletingRef.current = false;
+      setDeletingGroupId(null);
+    }
+  };
+
   const startEdit = (item) => {
     if (savingId !== null) return;
 
@@ -572,9 +673,16 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
     }
   };
 
-  const visibleItems = items.filter(
-    (item) => filter === "all" || item.type === filter,
-  );
+  // Regrouper les fichiers avant d'appliquer les filtres.
+  const visibleEntries = groupHistoryItems(items).filter((entry) => {
+    if (filter === "all") return true;
+
+    if (entry.kind === "group") {
+      return entry.items.some((item) => item.type === filter);
+    }
+
+    return entry.item.type === filter;
+  });
 
   if (loading) {
     return (
@@ -650,13 +758,35 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
         </p>
       )}
 
-      {visibleItems.length === 0 ? (
+      {visibleEntries.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
           Aucun élément à afficher.
         </div>
       ) : (
         <div className="space-y-4">
-          {visibleItems.map((item) => {
+          {visibleEntries.map((entry) => {
+            // Affichage d'un groupe.
+            if (entry.kind === "group") {
+              return (
+                <GroupedHistoryCard
+                  key={entry.id}
+                  group={entry}
+                  formatAge={ageLabel}
+                  formatExpiration={expirationLabel}
+                  formatSize={sizeLabel}
+                  onOpenImage={setPreviewImage}
+                  onDownload={downloadFile}
+                  onDownloadAll={downloadGroupFiles}
+                  onDeleteItem={deleteItem}
+                  onDeleteGroup={deleteGroup}
+                  deletingId={deletingId}
+                  deletingGroupId={deletingGroupId}
+                />
+              );
+            }
+
+            // Affichage classique pour les éléments individuels.
+            const item = entry.item;
             const isExpanded = expandedIds.includes(item.id);
             const text = item.text_content || "";
 
