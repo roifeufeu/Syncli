@@ -44,16 +44,15 @@ function GroupCarousel({
     desktop: false,
   });
 
-  const [navigationEnabled, setNavigationEnabled] = useState(false);
   const [offset, setOffset] = useState(0);
 
-  // Mesurer la largeur disponible.
+  // Mesurer la largeur disponible dans la carte.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const observer = new ResizeObserver((entries) => {
-      const width = Math.floor(entries[0].contentRect.width);
+    const updateDimensions = () => {
+      const width = Math.floor(container.clientWidth);
 
       const desktop = window.matchMedia("(min-width: 640px)").matches;
 
@@ -64,11 +63,19 @@ function GroupCarousel({
 
         return { width, desktop };
       });
-    });
+    };
 
+    updateDimensions();
+
+    const observer = new ResizeObserver(updateDimensions);
     observer.observe(container);
 
-    return () => observer.disconnect();
+    window.addEventListener("resize", updateDimensions);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateDimensions);
+    };
   }, []);
 
   // Dimensions des miniatures.
@@ -84,40 +91,29 @@ function GroupCarousel({
 
   const tileHeight = Math.round((tileWidth * 128) / 176);
 
-  // Nombre de miniatures pouvant tenir sur une rangée.
+  // Nombre de miniatures pouvant tenir dans la rangée.
   const visibleSlots =
     dimensions.width > 0
       ? Math.max(1, Math.floor((dimensions.width + GAP) / (tileWidth + GAP)))
       : 2;
 
+  // Les flèches sont nécessaires seulement si
+  // tous les fichiers ne tiennent pas dans la rangée.
   const hasOverflow = items.length > visibleSlots;
 
-  // Nombre de véritables miniatures visibles avant
-  // le clic sur +X.
-  const initialFileCount = hasOverflow ? visibleSlots - 1 : items.length;
-
-  // Dernière position possible : on doit toujours
-  // remplir la rangée au maximum.
+  // Dernière position possible :
+  // conserver une rangée remplie au maximum.
   const maxOffset = Math.max(0, items.length - visibleSlots);
 
-  const isNavigating = navigationEnabled && hasOverflow;
-
   // Position réelle du carrousel.
-  const currentOffset = isNavigating ? Math.min(offset, maxOffset) : 0;
+  const currentOffset = Math.max(0, Math.min(offset, maxOffset));
 
-  // Distance horizontale parcourue en pixels.
+  // Distance du déplacement horizontal.
   const translateX = currentOffset * (tileWidth + GAP);
 
-  const remainingCount = items.length - initialFileCount;
-
-  // Premier clic sur +X.
-  const startNavigation = () => {
-    // Avancer sans dépasser la dernière rangée complète.
-    const nextOffset = Math.min(initialFileCount, maxOffset);
-
-    setOffset(nextOffset);
-    setNavigationEnabled(true);
-  };
+  // Largeur exacte de la fenêtre visible.
+  // Évite d'afficher un morceau de miniature à droite.
+  const viewportWidth = visibleSlots * tileWidth + (visibleSlots - 1) * GAP;
 
   // Reculer de plusieurs miniatures.
   const previous = () => {
@@ -139,19 +135,19 @@ function GroupCarousel({
       <div
         className="max-w-full overflow-hidden"
         style={{
-          width: visibleSlots * tileWidth + (visibleSlots - 1) * GAP,
+          width: viewportWidth,
         }}
       >
-        {/* Toutes les miniatures restent dans
-            la même rangée et glissent ensemble. */}
+        {/* Rangée horizontale animée */}
         <div
           className="flex w-max gap-2 transition-transform duration-300 ease-in-out motion-reduce:transition-none"
           style={{
             transform: `translate3d(-${translateX}px, 0, 0)`,
           }}
         >
-          {items.map((item, index) => {
+          {items.map((item) => {
             const isImage = item.type === "image";
+
             const url = isImage ? item.image_url : item.file_url;
 
             const DocumentIcon = getDocumentIcon(item.original_filename);
@@ -222,44 +218,26 @@ function GroupCarousel({
                     )}
                   </button>
                 )}
-
-                {/* +X : occupe entièrement la dernière
-                    case initiale, sans laisser voir
-                    l'image située en dessous. */}
-                {hasOverflow && index === initialFileCount && (
-                  <button
-                    type="button"
-                    onClick={startNavigation}
-                    disabled={isNavigating}
-                    aria-label={`Voir les ${remainingCount} fichiers suivants`}
-                    style={{
-                      opacity: isNavigating ? 0 : 1,
-                      pointerEvents: isNavigating ? "none" : "auto",
-                    }}
-                    className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100 text-xl font-semibold text-slate-700 transition-opacity duration-200 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
-                  >
-                    +{remainingCount}
-                  </button>
-                )}
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* Navigation après le clic sur +X */}
-      {isNavigating && (
+      {/* Flèches de navigation */}
+      {hasOverflow && (
         <div className="mt-2 flex items-center justify-between">
           <button
             type="button"
             onClick={previous}
-            disabled={currentOffset === 0}
+            disabled={currentOffset === 0 || isDeleting}
             aria-label="Fichiers précédents"
             className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <ChevronLeft size={18} />
           </button>
 
+          {/* Indicateur de position */}
           <span className="text-xs text-slate-500 dark:text-zinc-400">
             {currentOffset + 1}–
             {Math.min(currentOffset + visibleSlots, items.length)}
@@ -270,7 +248,7 @@ function GroupCarousel({
           <button
             type="button"
             onClick={next}
-            disabled={currentOffset >= maxOffset}
+            disabled={currentOffset >= maxOffset || isDeleting}
             aria-label="Fichiers suivants"
             className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
