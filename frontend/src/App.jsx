@@ -5,6 +5,7 @@ import ClipboardHistory from "./components/ClipboardHistory";
 import AuthModal from "./components/AuthModal";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
+import AdminPage from "./admin/AdminPage";
 import { LockKeyhole } from "lucide-react";
 
 function App() {
@@ -18,6 +19,35 @@ function App() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const [storageSnapshot, setStorageSnapshot] = useState(null);
   const [logoutError, setLogoutError] = useState("");
+
+  // Page actuellement affichée.
+  const [currentPage, setCurrentPage] = useState(() =>
+    window.location.pathname === "/admin" ? "admin" : "home",
+  );
+
+  // Gérer les boutons Précédent / Suivant du navigateur.
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPage(window.location.pathname === "/admin" ? "admin" : "home");
+    };
+
+    window.addEventListener("popstate", handlePopState);
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
+
+  // Naviguer sans recharger toute l'application.
+  const navigateTo = useCallback((page) => {
+    const path = page === "admin" ? "/admin" : "/";
+
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, "", path);
+    }
+
+    setCurrentPage(page);
+  }, []);
 
   const openAuth = useCallback(() => {
     setAuthOpen(true);
@@ -148,76 +178,81 @@ function App() {
         }
         onLogin={openAuth}
         onLogout={logout}
+        onAdmin={() => navigateTo("admin")}
         storageItems={storageItems}
       />
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-        {logoutError && (
-          <p
-            role="alert"
-            className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
-          >
-            {logoutError}
-          </p>
-        )}
-
-        {/* Le formulaire reste monté pendant la connexion. */}
-        <SendClipboard
-          draftRef={draftRef}
-          isAuthenticated={isAuthenticated}
-          onAuthRequired={openAuth}
-          onItemAdded={() => setHistoryVersion((version) => version + 1)}
-        />
-
-        <section className="mt-10">
-          {!authReady ? (
-            /* Vérification de la session au lancement */
-            <div className="text-sm text-slate-500 dark:text-zinc-400">
-              Vérification de la session...
-            </div>
-          ) : isAuthenticated ? (
-            /* Historique du compte connecté */
-            <ClipboardHistory
-              key={session.user.id}
-              refreshKey={historyVersion}
-              onItemsChange={setStorageSnapshot}
-              storageUserId={session.user.id}
-            />
-          ) : (
-            /* Historique du visiteur */
-            <div>
-              <h2 className="mb-5 text-xl font-semibold text-slate-900 dark:text-zinc-50">
-                Vos éléments récents
-              </h2>
-
-              <div className="flex flex-col items-center gap-4 rounded-xl border border-slate-200 bg-white px-5 py-10 text-center dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-                  <LockKeyhole size={24} />
-                </div>
-
-                <div>
-                  <p className="font-medium text-slate-800 dark:text-zinc-100">
-                    Vous n'êtes pas connecté
-                  </p>
-
-                  <p className="mt-2 max-w-md text-sm text-slate-500 dark:text-zinc-400">
-                    Connectez-vous pour retrouver votre historique et accéder à
-                    vos éléments sur tous vos appareils.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={openAuth}
-                  className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
-                >
-                  Se connecter
-                </button>
-              </div>
-            </div>
+      {currentPage === "admin" ? (
+        <AdminPage onBack={() => navigateTo("home")} />
+      ) : (
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+          {logoutError && (
+            <p
+              role="alert"
+              className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+            >
+              {logoutError}
+            </p>
           )}
-        </section>
-      </main>
+
+          {/* Le formulaire reste monté pendant la connexion. */}
+          <SendClipboard
+            draftRef={draftRef}
+            isAuthenticated={isAuthenticated}
+            onAuthRequired={openAuth}
+            onItemAdded={() => setHistoryVersion((version) => version + 1)}
+          />
+
+          <section className="mt-10">
+            {!authReady ? (
+              /* Vérification de la session au lancement */
+              <div className="text-sm text-slate-500 dark:text-zinc-400">
+                Vérification de la session...
+              </div>
+            ) : isAuthenticated ? (
+              /* Historique du compte connecté */
+              <ClipboardHistory
+                key={session.user.id}
+                refreshKey={historyVersion}
+                onItemsChange={setStorageSnapshot}
+                storageUserId={session.user.id}
+              />
+            ) : (
+              /* Historique du visiteur */
+              <div>
+                <h2 className="mb-5 text-xl font-semibold text-slate-900 dark:text-zinc-50">
+                  Vos éléments récents
+                </h2>
+
+                <div className="flex flex-col items-center gap-4 rounded-xl border border-slate-200 bg-white px-5 py-10 text-center dark:border-zinc-800 dark:bg-zinc-900">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                    <LockKeyhole size={24} />
+                  </div>
+
+                  <div>
+                    <p className="font-medium text-slate-800 dark:text-zinc-100">
+                      Vous n'êtes pas connecté
+                    </p>
+
+                    <p className="mt-2 max-w-md text-sm text-slate-500 dark:text-zinc-400">
+                      Connectez-vous pour retrouver votre historique et accéder
+                      à vos éléments sur tous vos appareils.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={openAuth}
+                    className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
+                  >
+                    Se connecter
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
 
       <Footer />
 
