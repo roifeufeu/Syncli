@@ -7,11 +7,12 @@ import {
   Moon,
   Sun,
   LogIn,
+  Settings2,
 } from "lucide-react";
 import StorageUsage from "./StorageUsage";
 import { useTheme } from "../theme-context";
 
-function Header({ email, username, onLogout, onLogin, storageItems }) {
+function Header({ email, username, onLogout, onLogin, onAdmin, storageItems }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { theme, setTheme } = useTheme();
 
@@ -140,6 +141,21 @@ function Header({ email, username, onLogout, onLogin, storageItems }) {
                     </span>
                   </button>
                 </div>
+
+                <hr className="my-3 border-slate-200 dark:border-zinc-700" />
+
+                {/* Accès à l'administration */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onAdmin?.();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <Settings2 size={17} />
+                  Gestion
+                </button>
 
                 <hr className="my-3 border-slate-200 dark:border-zinc-700" />
 
