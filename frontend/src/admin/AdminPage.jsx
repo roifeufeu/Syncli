@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SupabaseSection from "./sections/SupabaseSection";
 import {
   ArrowLeft,
   Database,
@@ -104,22 +105,26 @@ function AdminPage({ onBack }) {
               {currentSection.description}
             </p>
 
-            {/* Contenu provisoire */}
-            <div className="mt-6 flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center dark:border-zinc-700 dark:bg-zinc-800/50">
-              <Construction
-                size={30}
-                className="text-slate-400 dark:text-zinc-500"
-              />
+            {/* Contenu de la rubrique sélectionnée */}
+            {activeSection === "supabase" ? (
+              <SupabaseSection />
+            ) : (
+              <div className="mt-6 flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center dark:border-zinc-700 dark:bg-zinc-800/50">
+                <Construction
+                  size={30}
+                  className="text-slate-400 dark:text-zinc-500"
+                />
 
-              <p className="mt-3 font-medium text-slate-700 dark:text-zinc-200">
-                Rubrique en préparation
-              </p>
+                <p className="mt-3 font-medium text-slate-700 dark:text-zinc-200">
+                  Rubrique en préparation
+                </p>
 
-              <p className="mt-2 max-w-sm text-sm text-slate-500 dark:text-zinc-400">
-                Les fonctionnalités de cette rubrique seront ajoutées
-                progressivement.
-              </p>
-            </div>
+                <p className="mt-2 max-w-sm text-sm text-slate-500 dark:text-zinc-400">
+                  Les fonctionnalités de cette rubrique seront ajoutées
+                  progressivement.
+                </p>
+              </div>
+            )}
           </div>
         </section>
       </div>

@@ -191,6 +191,83 @@ app.get("/admin/me", requireAuth, requireAdmin, (req, res) => {
   });
 });
 
+/*
+ * Statistiques globales du stockage Syncli.
+ * Accès réservé aux administrateurs.
+ */
+app.get(
+  "/admin/supabase/usage",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const PAGE_SIZE = 1000;
+      let offset = 0;
+
+      const stats = {
+        totalBytes: 0,
+        totalFiles: 0,
+        images: {
+          count: 0,
+          bytes: 0,
+        },
+        documents: {
+          count: 0,
+          bytes: 0,
+        },
+      };
+
+      // Lire les fichiers par lots pour éviter la limite
+      // de résultats par requête de Supabase.
+      while (true) {
+        const { data: items, error } = await adminSupabase
+          .from("clipboard_items")
+          .select("id, type, file_size")
+          .in("type", ["image", "file"])
+          .order("id", { ascending: true })
+          .range(offset, offset + PAGE_SIZE - 1);
+
+        if (error) {
+          throw error;
+        }
+
+        const batch = items ?? [];
+
+        for (const item of batch) {
+          const bytes = Math.max(0, Number(item.file_size) || 0);
+
+          const category =
+            item.type === "image" ? stats.images : stats.documents;
+
+          category.count += 1;
+          category.bytes += bytes;
+
+          stats.totalFiles += 1;
+          stats.totalBytes += bytes;
+        }
+
+        if (batch.length < PAGE_SIZE) {
+          break;
+        }
+
+        offset += PAGE_SIZE;
+      }
+
+      return res.json({
+        success: true,
+        ...stats,
+      });
+    } catch (error) {
+      console.error("Erreur statistiques globales Supabase :", error);
+
+      return res.status(500).json({
+        success: false,
+        error: "Impossible de récupérer les statistiques globales.",
+      });
+    }
+  },
+);
+
 app.get("/storage/usage", requireAuth, async (req, res) => {
   try {
     const usage = await getStorageUsage(req.accessToken);
