@@ -171,6 +171,26 @@ async function requireAuth(req, res, next) {
   }
 }
 
+// Vérifier que l'utilisateur authentifié est administrateur.
+function requireAdmin(req, res, next) {
+  if (req.user?.app_metadata?.syncli_role !== "admin") {
+    return res.status(403).json({
+      success: false,
+      error: "Accès réservé à l'administrateur",
+    });
+  }
+
+  next();
+}
+
+// Vérifier les droits du compte administrateur.
+app.get("/admin/me", requireAuth, requireAdmin, (req, res) => {
+  return res.json({
+    success: true,
+    isAdmin: true,
+  });
+});
+
 app.get("/storage/usage", requireAuth, async (req, res) => {
   try {
     const usage = await getStorageUsage(req.accessToken);
