@@ -41,6 +41,10 @@ const ALLOWED_DOCUMENT_EXTENSIONS = [
   "zip",
 ];
 
+// Vidéos MP4 : 50 Mo maximum.
+const MAX_VIDEO_SIZE = 50 * 1000 * 1000;
+const ALLOWED_VIDEO_TYPE = "video/mp4";
+
 function SendClipboard({
   onItemAdded,
   isAuthenticated = true,
@@ -50,6 +54,7 @@ function SendClipboard({
   const [text, setText] = useState("");
   const [images, setImages] = useState([]);
   const [documents, setDocuments] = useState([]);
+  const [videos, setVideos] = useState([]);
   const [message, setMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
 
@@ -57,8 +62,10 @@ function SendClipboard({
   const sendingRef = useRef(false);
   const imagesRef = useRef([]);
   const documentsRef = useRef([]);
+  const videosRef = useRef([]);
   const selectionOrderRef = useRef(0);
   const documentInputRef = useRef(null);
+  const videoInputRef = useRef(null);
 
   useImperativeHandle(
     draftRef,
@@ -97,6 +104,11 @@ function SendClipboard({
   const updateDocuments = (nextDocuments) => {
     documentsRef.current = nextDocuments;
     setDocuments(nextDocuments);
+  };
+
+  const updateVideos = (nextVideos) => {
+    videosRef.current = nextVideos;
+    setVideos(nextVideos);
   };
 
   useEffect(() => {
@@ -166,7 +178,13 @@ function SendClipboard({
 
     const previous = documentsRef.current;
 
-    if (imagesRef.current.length + previous.length + files.length > MAX_FILES) {
+    if (
+      imagesRef.current.length +
+        previous.length +
+        videosRef.current.length +
+        files.length >
+      MAX_FILES
+    ) {
       setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
       return;
     }
@@ -223,9 +241,107 @@ function SendClipboard({
   };
 
   // Libérer les URL de prévisualisation à la fermeture.
+
+  // Ouvrir le sélecteur de vidéos.
+  const chooseVideo = () => {
+    videoInputRef.current?.click();
+  };
+
+  // Ajouter des vidéos à la sélection existante.
+  const addVideos = (files) => {
+    if (sendingRef.current || files.length === 0) return;
+
+    const previous = videosRef.current;
+
+    // Même limite globale que pour les images et documents.
+    const currentCount =
+      imagesRef.current.length + documentsRef.current.length + previous.length;
+
+    if (currentCount + files.length > MAX_FILES) {
+      setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
+      return;
+    }
+
+    // Accepter uniquement les fichiers MP4.
+    const invalid = files.find((file) => {
+      const extension = file.name.split(".").pop().toLowerCase();
+
+      return extension !== "mp4" || file.type !== ALLOWED_VIDEO_TYPE;
+    });
+
+    if (invalid) {
+      setMessage(
+        `Format vidéo non autorisé : ${invalid.name} (MP4 uniquement).`,
+      );
+      return;
+    }
+
+    // Vérifier la taille de chaque vidéo.
+    const tooLarge = files.find((file) => file.size > MAX_VIDEO_SIZE);
+
+    if (tooLarge) {
+      setMessage(`Vidéo trop volumineuse : ${tooLarge.name} (50 Mo maximum).`);
+      return;
+    }
+
+    // Créer les aperçus locaux.
+    const newVideos = files.map((file) => ({
+      id: crypto.randomUUID(),
+      file,
+      previewUrl: URL.createObjectURL(file),
+      selectionOrder: selectionOrderRef.current++,
+    }));
+
+    updateVideos([...previous, ...newVideos]);
+    setMessage("");
+  };
+
+  // Sélection depuis le bouton Vidéos.
+  const handleVideoChange = (event) => {
+    addVideos(Array.from(event.target.files || []));
+    event.target.value = "";
+  };
+
+  // Retirer une vidéo sélectionnée.
+  const removeVideo = (id) => {
+    if (sendingRef.current) return;
+
+    const removed = videosRef.current.find((item) => item.id === id);
+
+    if (removed) {
+      URL.revokeObjectURL(removed.previewUrl);
+    }
+
+    updateVideos(videosRef.current.filter((item) => item.id !== id));
+
+    setMessage("");
+  };
+
+  // Vider la sélection des vidéos.
+  const clearVideos = () => {
+    if (sendingRef.current) return;
+
+    videosRef.current.forEach((item) => {
+      URL.revokeObjectURL(item.previewUrl);
+    });
+
+    updateVideos([]);
+
+    if (videoInputRef.current) {
+      videoInputRef.current.value = "";
+    }
+
+    setMessage("");
+  };
+
+  // Libérer les aperçus locaux à la fermeture.
   useEffect(() => {
     return () => {
       imagesRef.current.forEach((item) => {
+        URL.revokeObjectURL(item.previewUrl);
+      });
+
+      videosRef.current.forEach((item) => {
         URL.revokeObjectURL(item.previewUrl);
       });
     };
@@ -259,7 +375,10 @@ function SendClipboard({
       const previous = imagesRef.current;
 
       if (
-        previous.length + documentsRef.current.length + files.length >
+        previous.length +
+          documentsRef.current.length +
+          videosRef.current.length +
+          files.length >
         MAX_FILES
       ) {
         setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
@@ -459,12 +578,13 @@ function SendClipboard({
     setPreviewId(null);
   };
 
-  // Annuler toute la sélection : images et documents.
+  // Annuler toute la sélection.
   const clearSelection = () => {
     if (sendingRef.current) return;
 
     clearImages();
     clearDocuments();
+    clearVideos();
   };
 
   // Envoi de texte : comportement de la V1 conservé.
@@ -540,6 +660,7 @@ function SendClipboard({
     if (sendingRef.current) return;
 
     // Réunir les fichiers en conservant leur ordre de sélection.
+
     const selectedFiles = [
       ...imagesRef.current.map((item) => ({
         ...item,
@@ -548,6 +669,10 @@ function SendClipboard({
       ...documentsRef.current.map((item) => ({
         ...item,
         kind: "file",
+      })),
+      ...videosRef.current.map((item) => ({
+        ...item,
+        kind: "video",
       })),
     ].sort((a, b) => (a.selectionOrder ?? 0) - (b.selectionOrder ?? 0));
 
@@ -581,20 +706,24 @@ function SendClipboard({
           import.meta.env.VITE_API_URL,
         );
 
-      // Libérer les aperçus des images envoyées.
+      // Libérer les aperçus des images et vidéos envoyées.
       queue
-        .filter((item) => item.kind === "image" && sentIds.has(item.id))
+        .filter(
+          (item) =>
+            (item.kind === "image" || item.kind === "video") &&
+            sentIds.has(item.id),
+        )
         .forEach((item) => {
           URL.revokeObjectURL(item.previewUrl);
         });
 
-      // Garder uniquement les fichiers non envoyés.
-      // Leurs informations de groupe sont conservées pour un réessai.
+      // Conserver les éléments non envoyés pour un réessai.
       const remaining = queue.filter((item) => !sentIds.has(item.id));
 
       updateImages(remaining.filter((item) => item.kind === "image"));
-
       updateDocuments(remaining.filter((item) => item.kind === "file"));
+      updateVideos(remaining.filter((item) => item.kind === "video"));
+
       if (sentIds.size > 0) {
         onItemAdded?.();
       }
@@ -610,15 +739,20 @@ function SendClipboard({
         );
       } else {
         const onlyImages = queue.every((item) => item.kind === "image");
+        const onlyVideos = queue.every((item) => item.kind === "video");
 
         setMessage(
           onlyImages
             ? sentIds.size === 1
               ? "Image enregistrée"
               : "Images enregistrées"
-            : sentIds.size === 1
-              ? "Fichier enregistré"
-              : "Fichiers enregistrés",
+            : onlyVideos
+              ? sentIds.size === 1
+                ? "Vidéo enregistrée"
+                : "Vidéos enregistrées"
+              : sentIds.size === 1
+                ? "Fichier enregistré"
+                : "Fichiers enregistrés",
         );
       }
     } catch (error) {
@@ -630,12 +764,12 @@ function SendClipboard({
     }
   };
 
-  const totalSize = [...images, ...documents].reduce(
+  const totalSize = [...images, ...documents, ...videos].reduce(
     (sum, item) => sum + item.file.size,
     0,
   );
 
-  const selectedCount = images.length + documents.length;
+  const selectedCount = images.length + documents.length + videos.length;
 
   const sendButtonLabel =
     images.length > 0 && documents.length === 0

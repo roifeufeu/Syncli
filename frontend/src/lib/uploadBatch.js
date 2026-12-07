@@ -17,9 +17,15 @@ export async function sendUploadBatch(items, accessToken, apiUrl) {
   let sessionExpired = false;
 
   for (const item of queue) {
-    const isImage = item.kind === "image";
-    const fieldName = isImage ? "image" : "file";
-    const endpoint = isImage ? "/items/image" : "/items/file";
+    // Choisir la route et le champ selon le type de fichier.
+    const uploadTarget =
+      item.kind === "image"
+        ? { fieldName: "image", endpoint: "/items/image" }
+        : item.kind === "video"
+          ? { fieldName: "video", endpoint: "/items/video" }
+          : { fieldName: "file", endpoint: "/items/file" };
+
+    const { fieldName, endpoint } = uploadTarget;
 
     const formData = new FormData();
 
