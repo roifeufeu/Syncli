@@ -82,6 +82,27 @@ const uploadFile = multer({
   },
 }).single("file");
 
+const MAX_VIDEO_SIZE = 50 * 1000 * 1000; // 50 Mo
+
+const uploadVideo = multer({
+  storage: multer.memoryStorage(),
+  defParamCharset: "utf8",
+
+  limits: {
+    fileSize: MAX_VIDEO_SIZE,
+  },
+
+  fileFilter: (req, file, cb) => {
+    const extension = path.extname(file.originalname).toLowerCase();
+
+    if (extension !== ".mp4" || file.mimetype !== "video/mp4") {
+      return cb(new Error("Format vidéo non autorisé (MP4 uniquement)"));
+    }
+
+    cb(null, true);
+  },
+}).single("video");
+
 // Vérification élémentaire de la signature du fichier.
 // Elle ne remplace pas une analyse complète du contenu.
 function isValidFileSignature(buffer, extension) {
@@ -866,6 +887,179 @@ app.post(
   },
 );
 
+/*
+ * Envoi d'une vidéo MP4.
+ * Limite : 50 Mo par vidéo.
+ */
+app.post(
+  "/items/video",
+  requireAuth,
+
+  // Réception et validation initiale du fichier
+  (req, res, next) => {
+    uploadVideo(req, res, (error) => {
+      if (!error) return next();
+
+      if (
+        error instanceof multer.MulterError &&
+        error.code === "LIMIT_FILE_SIZE"
+      ) {
+        return res.status(413).json({
+          success: false,
+          error: "Vidéo trop volumineuse (50 Mo maximum)",
+        });
+      }
+
+      return res.status(400).json({
+        success: false,
+        error: error.message || "Vidéo invalide",
+      });
+    });
+  },
+
+  requireStorageQuota,
+
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          error: "Aucune vidéo envoyée",
+        });
+      }
+
+      // Vérifier le contenu réel de la vidéo.
+      let detectedType;
+
+      try {
+        const { fileTypeFromBuffer } = await import("file-type");
+        detectedType = await fileTypeFromBuffer(req.file.buffer);
+      } catch (error) {
+        console.error("Erreur vérification vidéo :", error);
+
+        return res.status(500).json({
+          success: false,
+          error: "Impossible de vérifier la vidéo",
+        });
+      }
+
+      if (!detectedType || detectedType.mime !== "video/mp4") {
+        return res.status(400).json({
+          success: false,
+          error: "Le fichier ne correspond pas à une vidéo MP4",
+        });
+      }
+
+      // Client Supabase lié au compte connecté.
+      const userSupabase = createClient(
+        process.env.SUPABASE_URL,
+        process.env.SUPABASE_PUBLISHABLE_KEY,
+        {
+          global: {
+            headers: {
+              Authorization: `Bearer ${req.accessToken}`,
+            },
+          },
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false,
+          },
+        },
+      );
+
+      // Préparer le groupe si la vidéo fait partie
+      // d'un envoi multiple.
+      const groupResult = await prepareGroupData(
+        userSupabase,
+        req.user.id,
+        req.body,
+      );
+
+      if (groupResult.error) {
+        return res.status(groupResult.status).json({
+          success: false,
+          error: groupResult.error,
+        });
+      }
+
+      // Générer un nom unique.
+      const fileName = `${crypto.randomUUID()}.mp4`;
+      const storagePath = `${req.user.id}/${fileName}`;
+
+      // Enregistrer la vidéo dans Supabase Storage.
+      const { error: uploadError } = await userSupabase.storage
+        .from("clipboard-videos")
+        .upload(storagePath, req.file.buffer, {
+          contentType: "video/mp4",
+          upsert: false,
+        });
+
+      if (uploadError) {
+        console.error("Erreur upload vidéo :", uploadError);
+
+        return res.status(500).json({
+          success: false,
+          error: "Impossible d'envoyer la vidéo",
+        });
+      }
+
+      // Enregistrer les métadonnées dans PostgreSQL.
+      const { data, error: databaseError } = await userSupabase
+        .from("clipboard_items")
+        .insert({
+          user_id: req.user.id,
+          type: "video",
+          storage_path: storagePath,
+          original_filename: req.file.originalname,
+          mime_type: "video/mp4",
+          file_size: req.file.size,
+          ...groupResult.fields,
+        })
+        .select()
+        .single();
+
+      if (databaseError) {
+        console.error("Erreur BDD vidéo :", databaseError);
+
+        // Éviter de conserver une vidéo orpheline.
+        const { error: cleanupError } = await userSupabase.storage
+          .from("clipboard-videos")
+          .remove([storagePath]);
+
+        if (cleanupError) {
+          console.error("Erreur nettoyage vidéo :", cleanupError);
+        }
+
+        if (databaseError.message?.includes("STORAGE_QUOTA_EXCEEDED")) {
+          return res.status(409).json({
+            success: false,
+            error: "Quota de stockage de 100 Mo atteint.",
+          });
+        }
+
+        return res.status(500).json({
+          success: false,
+          error: "Impossible d'enregistrer la vidéo",
+        });
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: "Vidéo enregistrée",
+        item: data,
+      });
+    } catch (error) {
+      console.error("Erreur envoi vidéo :", error);
+
+      return res.status(500).json({
+        success: false,
+        error: "Une erreur est survenue pendant l'envoi",
+      });
+    }
+  },
+);
+
 app.get("/items", async (req, res) => {
   const authHeader = req.headers.authorization;
 
@@ -1076,7 +1270,9 @@ app.get("/items/history", async (req, res) => {
           ? "clipboard-images"
           : item.type === "file"
             ? "clipboard-files"
-            : null;
+            : item.type === "video"
+              ? "clipboard-videos"
+              : null;
 
       if (!bucket) {
         return item;
@@ -1094,6 +1290,7 @@ app.get("/items/history", async (req, res) => {
           ...item,
           image_url: null,
           file_url: null,
+          video_url: null,
         };
       }
 
@@ -1101,7 +1298,9 @@ app.get("/items/history", async (req, res) => {
         ...item,
         ...(item.type === "image"
           ? { image_url: data.signedUrl }
-          : { file_url: data.signedUrl }),
+          : item.type === "video"
+            ? { video_url: data.signedUrl }
+            : { file_url: data.signedUrl }),
       };
     }),
   );
@@ -1181,7 +1380,9 @@ app.delete("/items/:id", async (req, res) => {
       ? "clipboard-images"
       : item.type === "file"
         ? "clipboard-files"
-        : null;
+        : item.type === "video"
+          ? "clipboard-videos"
+          : null;
 
   // Supprimer le fichier réel avant son entrée en BDD
   if (storageBucket && item.storage_path) {
@@ -1293,6 +1494,27 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
     }
   }
 
+  // Récupérer les vidéos expirées.
+  const videoPaths = expiredItems
+    .filter((item) => item.type === "video" && item.storage_path)
+    .map((item) => item.storage_path);
+
+  // Supprimer les vidéos de Supabase Storage.
+  if (videoPaths.length > 0) {
+    const { error: videoStorageError } = await adminSupabase.storage
+      .from("clipboard-videos")
+      .remove(videoPaths);
+
+    if (videoStorageError) {
+      console.error("Erreur suppression vidéos expirées :", videoStorageError);
+
+      return res.status(500).json({
+        success: false,
+        error: "Impossible de supprimer les vidéos expirées",
+      });
+    }
+  }
+
   const { error: deleteError } = await adminSupabase
     .from("clipboard_items")
     .delete()
@@ -1310,6 +1532,7 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
     deleted: expiredItems.length,
     deletedImages: imagePaths.length,
     deletedFiles: filePaths.length,
+    deletedVideos: videoPaths.length,
     message: "Nettoyage terminé",
   });
 });
