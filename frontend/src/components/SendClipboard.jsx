@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { supabase } from "../lib/supabase";
-import { ImagePlus, FileUp, Send, X } from "lucide-react";
+import { ImagePlus, FileUp, Video, Send, X } from "lucide-react";
 import {
   saveGoogleDraft,
   loadGoogleDraft,
@@ -16,6 +16,7 @@ import {
 import { sendUploadBatch } from "../lib/uploadBatch";
 
 import SelectedDocuments from "./SelectedDocuments";
+import SelectedVideos from "./SelectedVideos";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_FILES = 10;
@@ -772,9 +773,11 @@ function SendClipboard({
   const selectedCount = images.length + documents.length + videos.length;
 
   const sendButtonLabel =
-    images.length > 0 && documents.length === 0
+    images.length > 0 && documents.length === 0 && videos.length === 0
       ? `Envoyer ${selectedCount} image${selectedCount > 1 ? "s" : ""}`
-      : `Envoyer ${selectedCount} fichier${selectedCount > 1 ? "s" : ""}`;
+      : videos.length > 0 && images.length === 0 && documents.length === 0
+        ? `Envoyer ${selectedCount} vidéo${selectedCount > 1 ? "s" : ""}`
+        : `Envoyer ${selectedCount} fichier${selectedCount > 1 ? "s" : ""}`;
 
   const sizeInMo = (bytes) =>
     (bytes / (1024 * 1024)).toLocaleString("fr-FR", {
@@ -925,6 +928,16 @@ function SendClipboard({
         hidden
       />
 
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept=".mp4,video/mp4"
+        multiple
+        onChange={handleVideoChange}
+        disabled={isSending}
+        hidden
+      />
+
       <div className="relative">
         {isDraggingFiles && (
           <div className="pointer-events-none absolute inset-0 z-20 flex min-h-56 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-blue-500 bg-blue-50 p-6 text-center dark:border-blue-500 dark:bg-blue-950/90">
@@ -947,7 +960,9 @@ function SendClipboard({
           </div>
         )}
 
-        {images.length === 0 && documents.length === 0 ? (
+        {images.length === 0 &&
+        documents.length === 0 &&
+        videos.length === 0 ? (
           <>
             <textarea
               value={text}
@@ -979,6 +994,16 @@ function SendClipboard({
                   <FileUp size={18} />
                   Fichiers
                 </button>
+
+                <button
+                  type="button"
+                  onClick={chooseVideo}
+                  disabled={isSending}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                >
+                  <Video size={18} />
+                  Vidéos
+                </button>
               </div>
 
               {/* Bouton de droite */}
@@ -989,7 +1014,7 @@ function SendClipboard({
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-60"
               >
                 <Send size={17} />
-                {isSending ? "Envoi en cours..." : sendButtonLabel}
+                {isSending ? "Envoi en cours..." : "Envoyer le texte"}
               </button>
             </div>
           </>
@@ -1059,13 +1084,26 @@ function SendClipboard({
             )}
 
             {/* Compteur et ajout */}
+
+            {/* Vidéos présentes dans la même sélection */}
+            {videos.length > 0 && (
+              <div className="mt-4">
+                <SelectedVideos
+                  videos={videos}
+                  removeVideo={removeVideo}
+                  isSending={isSending}
+                  sizeInMo={sizeInMo}
+                />
+              </div>
+            )}
+
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500 dark:text-zinc-400">
               <span>
-                {images.length + documents.length} / {MAX_FILES} éléments ·{" "}
-                {sizeInMo(totalSize)} Mo au total
+                {selectedCount} / {MAX_FILES} éléments · {sizeInMo(totalSize)}{" "}
+                Mo au total
               </span>
 
-              {images.length + documents.length < MAX_FILES && (
+              {selectedCount < MAX_FILES && (
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
@@ -1115,23 +1153,36 @@ function SendClipboard({
           </>
         ) : (
           <>
-            {/* Liste des documents sélectionnés */}
-            {/* Liste des documents sélectionnés */}
-            <SelectedDocuments
-              documents={documents}
-              removeDocument={removeDocument}
-              isSending={isSending}
-              sizeInMo={sizeInMo}
-            />
+            {/* Documents sélectionnés */}
+            {documents.length > 0 && (
+              <SelectedDocuments
+                documents={documents}
+                removeDocument={removeDocument}
+                isSending={isSending}
+                sizeInMo={sizeInMo}
+              />
+            )}
+
+            {/* Vidéos sélectionnées */}
+            {videos.length > 0 && (
+              <div className={documents.length > 0 ? "mt-4" : ""}>
+                <SelectedVideos
+                  videos={videos}
+                  removeVideo={removeVideo}
+                  isSending={isSending}
+                  sizeInMo={sizeInMo}
+                />
+              </div>
+            )}
 
             {/* Compteur et ajout */}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500 dark:text-zinc-400">
               <span>
-                {images.length + documents.length} / {MAX_FILES} éléments ·{" "}
-                {sizeInMo(totalSize)} Mo au total
+                {selectedCount} / {MAX_FILES} éléments · {sizeInMo(totalSize)}{" "}
+                Mo au total
               </span>
 
-              {images.length + documents.length < MAX_FILES && (
+              {selectedCount < MAX_FILES && (
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
@@ -1151,6 +1202,16 @@ function SendClipboard({
                   >
                     <FileUp size={17} />
                     Ajouter des fichiers
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={chooseVideo}
+                    disabled={isSending}
+                    className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    <Video size={17} />
+                    Ajouter des vidéos
                   </button>
                 </div>
               )}
