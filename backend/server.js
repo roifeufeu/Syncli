@@ -258,6 +258,10 @@ app.get(
           count: 0,
           bytes: 0,
         },
+        videos: {
+          count: 0,
+          bytes: 0,
+        },
       };
 
       // Lire les fichiers par lots pour éviter la limite
@@ -265,8 +269,8 @@ app.get(
       while (true) {
         const { data: items, error } = await adminSupabase
           .from("clipboard_items")
-          .select("id, type, file_size")
-          .in("type", ["image", "file"])
+          .select("id, type, file_size, thumbnail_size")
+          .in("type", ["image", "file", "video"])
           .order("id", { ascending: true })
           .range(offset, offset + PAGE_SIZE - 1);
 
@@ -277,14 +281,24 @@ app.get(
         const batch = items ?? [];
 
         for (const item of batch) {
-          const bytes = Math.max(0, Number(item.file_size) || 0);
+          const fileBytes = Math.max(0, Number(item.file_size) || 0);
+
+          // Ajouter la taille de la miniature éventuelle.
+          const thumbnailBytes = Math.max(0, Number(item.thumbnail_size) || 0);
+
+          const bytes = fileBytes + thumbnailBytes;
 
           const category =
-            item.type === "image" ? stats.images : stats.documents;
+            item.type === "image"
+              ? stats.images
+              : item.type === "video"
+                ? stats.videos
+                : stats.documents;
 
           category.count += 1;
           category.bytes += bytes;
 
+          // Une vidéo et sa miniature représentent un élément.
           stats.totalFiles += 1;
           stats.totalBytes += bytes;
         }

@@ -4,6 +4,7 @@ import {
   Files,
   Image,
   FileText,
+  Film,
   RefreshCw,
   AlertCircle,
 } from "lucide-react";
@@ -114,12 +115,16 @@ function SupabaseSection() {
 
   const images = stats?.images ?? { count: 0, bytes: 0 };
   const documents = stats?.documents ?? { count: 0, bytes: 0 };
+  const videos = stats?.videos ?? { count: 0, bytes: 0 };
 
   const imagePercentage =
     totalBytes > 0 ? (images.bytes / totalBytes) * 100 : 0;
 
   const documentPercentage =
     totalBytes > 0 ? (documents.bytes / totalBytes) * 100 : 0;
+
+  const videoPercentage =
+    totalBytes > 0 ? (videos.bytes / totalBytes) * 100 : 0;
 
   return (
     <div className="mt-6 space-y-5">
@@ -261,6 +266,33 @@ function SupabaseSection() {
                   <div
                     className="h-full rounded-full bg-blue-600 transition-all"
                     style={{ width: `${documentPercentage}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Vidéos */}
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Film
+                      size={18}
+                      className="text-blue-600 dark:text-blue-400"
+                    />
+                    <span className="text-sm font-medium">Vidéos</span>
+                    <span className="text-xs text-slate-500 dark:text-zinc-400">
+                      ({videos.count})
+                    </span>
+                  </div>
+
+                  <span className="text-sm font-medium">
+                    {formatBytes(videos.bytes)}
+                  </span>
+                </div>
+
+                <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-700">
+                  <div
+                    className="h-full rounded-full bg-blue-600 transition-all"
+                    style={{ width: `${videoPercentage}%` }}
                   />
                 </div>
               </div>

@@ -78,7 +78,6 @@ function sizeLabel(bytes) {
 
 function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
   const [items, setItems] = useState([]);
-  const [filter, setFilter] = useState("all");
   const [expandedIds, setExpandedIds] = useState([]);
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -707,16 +706,8 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
     }
   };
 
-  // Regrouper les fichiers avant d'appliquer les filtres.
-  const visibleEntries = groupHistoryItems(items).filter((entry) => {
-    if (filter === "all") return true;
-
-    if (entry.kind === "group") {
-      return entry.items.some((item) => item.type === filter);
-    }
-
-    return entry.item.type === filter;
-  });
+  // Regrouper les fichiers pour l'affichage chronologique.
+  const visibleEntries = groupHistoryItems(items);
 
   if (loading) {
     return (
@@ -747,35 +738,10 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
 
   return (
     <div>
-      {/* Titre et filtres */}
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-zinc-50">
-          Vos éléments récents
-        </h2>
-
-        <div className="flex gap-2" aria-label="Filtrer l'historique">
-          {[
-            { value: "all", label: "Tous" },
-            { value: "text", label: "Textes" },
-            { value: "file", label: "Fichiers" },
-            { value: "image", label: "Images" },
-          ].map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => setFilter(option.value)}
-              aria-pressed={filter === option.value}
-              className={
-                filter === option.value
-                  ? "rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-                  : "rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-              }
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      {/* Titre de l'historique */}
+      <h2 className="mb-5 text-xl font-semibold text-slate-900 dark:text-zinc-50">
+        Vos éléments récents
+      </h2>
 
       {loadError && (
         <p role="alert" className="mb-4 text-sm text-red-600 dark:text-red-400">

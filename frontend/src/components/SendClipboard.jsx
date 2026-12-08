@@ -76,6 +76,7 @@ function SendClipboard({
           text,
           images: imagesRef.current,
           documents: documentsRef.current,
+          videos: videosRef.current,
         }),
     }),
     [text],
@@ -126,27 +127,62 @@ function SendClipboard({
           setText((current) => current || draft.text);
         }
 
-        // Restaurer les images et recréer leurs prévisualisations.
+        // Restaurer les images et leurs prévisualisations.
         if (draft.images?.length && imagesRef.current.length === 0) {
-          const restoredImages = draft.images.map(({ id, file }) => ({
-            id,
-            file,
-            previewUrl: URL.createObjectURL(file),
-          }));
+          const restoredImages = draft.images.map(
+            ({ id, file, selectionOrder }) => ({
+              id,
+              file,
+              selectionOrder,
+              previewUrl: URL.createObjectURL(file),
+            }),
+          );
 
           updateImages(restoredImages);
         }
 
         // Restaurer les documents.
         if (draft.documents?.length && documentsRef.current.length === 0) {
-          const restoredDocuments = draft.documents.map(({ id, file }) => ({
-            id,
-            file,
-          }));
+          const restoredDocuments = draft.documents.map(
+            ({ id, file, selectionOrder }) => ({
+              id,
+              file,
+              selectionOrder,
+            }),
+          );
 
-          documentsRef.current = restoredDocuments;
-          setDocuments(restoredDocuments);
+          updateDocuments(restoredDocuments);
         }
+
+        // Restaurer les vidéos et recréer leurs aperçus locaux.
+        if (draft.videos?.length && videosRef.current.length === 0) {
+          const restoredVideos = draft.videos.map(
+            ({ id, file, selectionOrder }) => ({
+              id,
+              file,
+              selectionOrder,
+              previewUrl: URL.createObjectURL(file),
+            }),
+          );
+
+          updateVideos(restoredVideos);
+        }
+
+        // Préserver l'ordre pour les fichiers ajoutés après connexion.
+        const allDraftItems = [
+          ...(draft.images ?? []),
+          ...(draft.documents ?? []),
+          ...(draft.videos ?? []),
+        ];
+
+        selectionOrderRef.current = Math.max(
+          selectionOrderRef.current,
+          ...allDraftItems.map((item, index) =>
+            Number.isInteger(item.selectionOrder)
+              ? item.selectionOrder + 1
+              : index + 1,
+          ),
+        );
 
         // Le brouillon a été récupéré : supprimer la copie temporaire.
         await clearGoogleDraft();

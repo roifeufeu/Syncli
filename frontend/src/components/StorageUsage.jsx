@@ -13,8 +13,8 @@ function StorageUsage({ items }) {
 
   const usedBytes = Array.isArray(items)
     ? items.reduce((total, item) => {
-        // Seuls les images et fichiers comptent dans le quota.
-        if (!["image", "file"].includes(item.type)) {
+        // Images, documents et vidéos comptent dans le quota.
+        if (!["image", "file", "video"].includes(item.type)) {
           return total;
         }
 
@@ -25,14 +25,13 @@ function StorageUsage({ items }) {
           return total;
         }
 
-        // Taille enregistrée en base de données.
-        const size = Number(item.file_size);
+        // Taille du fichier original.
+        const fileSize = Number(item.file_size) || 0;
 
-        if (!Number.isFinite(size) || size <= 0) {
-          return total;
-        }
+        // Taille de la miniature éventuelle.
+        const thumbnailSize = Number(item.thumbnail_size) || 0;
 
-        return total + size;
+        return total + Math.max(0, fileSize) + Math.max(0, thumbnailSize);
       }, 0)
     : null;
 

@@ -27,7 +27,7 @@ function openDatabase() {
 }
 
 // Effectuer une opération et attendre sa validation.
-async function useStore(mode, operation) {
+async function runStoreTransaction(mode, operation) {
   const db = await openDatabase();
 
   return new Promise((resolve, reject) => {
@@ -61,25 +61,51 @@ async function useStore(mode, operation) {
 }
 
 // Sauvegarder le brouillon avant Google OAuth.
-export async function saveGoogleDraft({ text, images, documents }) {
-  if (!text && images.length === 0 && documents.length === 0) {
+
+export async function saveGoogleDraft({
+  text,
+  images = [],
+  documents = [],
+  videos = [],
+}) {
+  // Aucun élément à sauvegarder.
+  if (
+    !text &&
+    images.length === 0 &&
+    documents.length === 0 &&
+    videos.length === 0
+  ) {
     await clearGoogleDraft();
     return;
   }
 
+  // Conserver les fichiers et leur ordre de sélection.
+  // Les URL blob de prévisualisation ne sont pas sauvegardées.
+  const prepareItems = (items) =>
+    items.map(({ id, file, selectionOrder }) => ({
+      id,
+      file,
+      selectionOrder,
+    }));
+
   const draft = {
     savedAt: Date.now(),
     text,
-    images: images.map(({ id, file }) => ({ id, file })),
-    documents: documents.map(({ id, file }) => ({ id, file })),
+    images: prepareItems(images),
+    documents: prepareItems(documents),
+    videos: prepareItems(videos),
   };
 
-  await useStore("readwrite", (store) => store.put(draft, DRAFT_KEY));
+  await runStoreTransaction("readwrite", (store) =>
+    store.put(draft, DRAFT_KEY),
+  );
 }
 
 // Récupérer le brouillon après la redirection.
 export async function loadGoogleDraft() {
-  const draft = await useStore("readonly", (store) => store.get(DRAFT_KEY));
+  const draft = await runStoreTransaction("readonly", (store) =>
+    store.get(DRAFT_KEY),
+  );
 
   if (!draft) return null;
 
@@ -94,5 +120,5 @@ export async function loadGoogleDraft() {
 
 // Supprimer la sauvegarde temporaire.
 export async function clearGoogleDraft() {
-  await useStore("readwrite", (store) => store.delete(DRAFT_KEY));
+  await runStoreTransaction("readwrite", (store) => store.delete(DRAFT_KEY));
 }
