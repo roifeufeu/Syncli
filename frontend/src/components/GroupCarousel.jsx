@@ -7,6 +7,8 @@ import {
   FileText,
   Image as ImageIcon,
   Presentation,
+  Video,
+  Play,
   Trash2,
   Loader2,
 } from "lucide-react";
@@ -32,6 +34,7 @@ function getDocumentIcon(filename = "") {
 function GroupCarousel({
   items,
   onOpenImage,
+  onOpenVideo,
   onDownload,
   onDeleteItem,
   deletingId,
@@ -147,8 +150,13 @@ function GroupCarousel({
         >
           {items.map((item) => {
             const isImage = item.type === "image";
+            const isVideo = item.type === "video";
 
-            const url = isImage ? item.image_url : item.file_url;
+            const url = isImage
+              ? item.image_url
+              : isVideo
+                ? item.video_url
+                : item.file_url;
 
             const DocumentIcon = getDocumentIcon(item.original_filename);
 
@@ -159,6 +167,7 @@ function GroupCarousel({
                 className="relative shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-zinc-700 dark:bg-zinc-800"
               >
                 {/* Miniature */}
+
                 <button
                   type="button"
                   style={{ height: tileHeight }}
@@ -166,6 +175,8 @@ function GroupCarousel({
                   onClick={() => {
                     if (isImage) {
                       onOpenImage(item);
+                    } else if (isVideo) {
+                      onOpenVideo(item);
                     } else {
                       onDownload(url, item.original_filename);
                     }
@@ -173,9 +184,11 @@ function GroupCarousel({
                   aria-label={
                     isImage
                       ? `Agrandir ${item.original_filename || "l'image"}`
-                      : `Télécharger ${item.original_filename || "le document"}`
+                      : isVideo
+                        ? `Lire ${item.original_filename || "la vidéo"}`
+                        : `Télécharger ${item.original_filename || "le document"}`
                   }
-                  className="flex w-full cursor-pointer items-center justify-center overflow-hidden p-2 disabled:opacity-50"
+                  className="relative flex w-full cursor-pointer items-center justify-center overflow-hidden p-2 disabled:opacity-50"
                 >
                   {isImage && url ? (
                     <img
@@ -186,6 +199,36 @@ function GroupCarousel({
                     />
                   ) : isImage ? (
                     <ImageIcon size={30} className="text-slate-400" />
+                  ) : isVideo ? (
+                    <>
+                      {item.thumbnail_url ? (
+                        <img
+                          src={item.thumbnail_url}
+                          alt={`Miniature de ${item.original_filename || "la vidéo"}`}
+                          loading="lazy"
+                          draggable={false}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <Video
+                          size={30}
+                          className="text-blue-600 dark:text-blue-400"
+                        />
+                      )}
+
+                      {/* Indicateur de lecture */}
+                      {url && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 shadow-sm">
+                            <Play
+                              size={17}
+                              className="ml-0.5 text-white"
+                              fill="currentColor"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <DocumentIcon
                       size={30}

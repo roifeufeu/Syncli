@@ -7,6 +7,7 @@ function GroupedHistoryCard({
   formatExpiration,
   formatSize,
   onOpenImage,
+  onOpenVideo,
   onDownload,
   onDownloadAll,
   onDeleteItem,
@@ -34,6 +35,7 @@ function GroupedHistoryCard({
       <GroupCarousel
         items={items}
         onOpenImage={onOpenImage}
+        onOpenVideo={onOpenVideo}
         onDownload={onDownload}
         onDeleteItem={onDeleteItem}
         deletingId={deletingId}

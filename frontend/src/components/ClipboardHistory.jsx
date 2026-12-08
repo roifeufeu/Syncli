@@ -291,7 +291,8 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
             if (newItem.user_id !== session.user.id) return;
 
             // Ignorer les types non pris en charge.
-            if (!["text", "image", "file"].includes(newItem.type)) return;
+            if (!["text", "image", "file", "video"].includes(newItem.type))
+              return;
 
             // Ignorer les éléments déjà expirés.
             if (
@@ -303,18 +304,24 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
 
             let itemToAdd = newItem;
 
-            // Générer une URL temporaire pour les images et documents.
+            // Générer les URL temporaires des fichiers.
             if (
-              ["image", "file"].includes(newItem.type) &&
+              ["image", "file", "video"].includes(newItem.type) &&
               newItem.storage_path
             ) {
               const bucket =
                 newItem.type === "image"
                   ? "clipboard-images"
-                  : "clipboard-files";
+                  : newItem.type === "video"
+                    ? "clipboard-videos"
+                    : "clipboard-files";
 
               const urlField =
-                newItem.type === "image" ? "image_url" : "file_url";
+                newItem.type === "image"
+                  ? "image_url"
+                  : newItem.type === "video"
+                    ? "video_url"
+                    : "file_url";
 
               const { data, error } = await supabase.storage
                 .from(bucket)
@@ -322,17 +329,40 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
 
               if (!active) return;
 
+              itemToAdd = {
+                ...newItem,
+                [urlField]: error ? null : data.signedUrl,
+              };
+
               if (error) {
                 console.error("[Realtime] Erreur URL fichier :", error);
+              }
+
+              // Générer aussi l'URL de la miniature vidéo.
+              if (newItem.type === "video") {
+                let thumbnailUrl = null;
+
+                if (newItem.thumbnail_path) {
+                  const { data: thumbnailData, error: thumbnailError } =
+                    await supabase.storage
+                      .from("clipboard-images")
+                      .createSignedUrl(newItem.thumbnail_path, 3600);
+
+                  if (!active) return;
+
+                  if (thumbnailError) {
+                    console.error(
+                      "[Realtime] Erreur URL miniature :",
+                      thumbnailError,
+                    );
+                  } else {
+                    thumbnailUrl = thumbnailData.signedUrl;
+                  }
+                }
 
                 itemToAdd = {
-                  ...newItem,
-                  [urlField]: null,
-                };
-              } else {
-                itemToAdd = {
-                  ...newItem,
-                  [urlField]: data.signedUrl,
+                  ...itemToAdd,
+                  thumbnail_url: thumbnailUrl,
                 };
               }
             }
@@ -506,7 +536,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
   // Télécharger séparément tous les fichiers d'un groupe.
   const downloadGroupFiles = async (groupItems) => {
     const unavailable = groupItems.filter(
-      (item) => !(item.image_url || item.file_url),
+      (item) => !(item.image_url || item.file_url || item.video_url),
     );
 
     if (unavailable.length > 0) {
@@ -516,7 +546,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
     }
 
     for (const item of groupItems) {
-      const url = item.image_url || item.file_url;
+      const url = item.image_url || item.file_url || item.video_url;
 
       if (!url) continue;
 
@@ -779,6 +809,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
                   formatExpiration={expirationLabel}
                   formatSize={sizeLabel}
                   onOpenImage={setPreviewImage}
+                  onOpenVideo={setPreviewVideo}
                   onDownload={downloadFile}
                   onDownloadAll={downloadGroupFiles}
                   onDeleteItem={deleteItem}

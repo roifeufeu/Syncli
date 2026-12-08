@@ -7,9 +7,9 @@ export function groupHistoryItems(items) {
   const groups = new Map();
 
   for (const item of items) {
-    // Seuls les images et documents peuvent appartenir à un groupe.
+    // Les images, documents et vidéos peuvent appartenir à un groupe.
     const isGroupedFile =
-      item.group_id && (item.type === "image" || item.type === "file");
+      item.group_id && ["image", "file", "video"].includes(item.type);
 
     if (!isGroupedFile) {
       entries.push({

@@ -503,8 +503,11 @@ function SendClipboard({
 
     if (droppedFiles.length === 0) return;
 
-    // Vérifier la limite globale avant d'ajouter quoi que ce soit.
-    const currentCount = imagesRef.current.length + documentsRef.current.length;
+    // Vérifier la limite globale des trois catégories.
+    const currentCount =
+      imagesRef.current.length +
+      documentsRef.current.length +
+      videosRef.current.length;
 
     if (currentCount + droppedFiles.length > MAX_FILES) {
       setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
@@ -513,7 +516,10 @@ function SendClipboard({
 
     // Valider tous les fichiers avant de modifier la sélection.
     for (const file of droppedFiles) {
+      const extension = file.name.split(".").pop().toLowerCase();
+
       if (file.type.startsWith("image/")) {
+        // Images : JPG, PNG, WebP et GIF.
         if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
           setMessage(`Format d'image non autorisé : ${file.name}`);
           return;
@@ -523,9 +529,21 @@ function SendClipboard({
           setMessage(`Image trop volumineuse : ${file.name} (10 Mo maximum).`);
           return;
         }
-      } else {
-        const extension = file.name.split(".").pop().toLowerCase();
+      } else if (extension === "mp4" || file.type.startsWith("video/")) {
+        // Vidéos : MP4 uniquement.
+        if (extension !== "mp4" || file.type !== ALLOWED_VIDEO_TYPE) {
+          setMessage(
+            `Format vidéo non autorisé : ${file.name} (MP4 uniquement).`,
+          );
+          return;
+        }
 
+        if (file.size > MAX_VIDEO_SIZE) {
+          setMessage(`Vidéo trop volumineuse : ${file.name} (50 Mo maximum).`);
+          return;
+        }
+      } else {
+        // Documents classiques.
         if (!ALLOWED_DOCUMENT_EXTENSIONS.includes(extension)) {
           setMessage(`Format de fichier non autorisé : ${file.name}`);
           return;
@@ -540,8 +558,12 @@ function SendClipboard({
 
     // Ajouter les fichiers dans l'ordre exact du dépôt.
     for (const file of droppedFiles) {
+      const extension = file.name.split(".").pop().toLowerCase();
+
       if (file.type.startsWith("image/")) {
         addImages([file]);
+      } else if (extension === "mp4") {
+        addVideos([file]);
       } else {
         addDocuments([file]);
       }
@@ -951,11 +973,11 @@ function SendClipboard({
             </p>
 
             <p className="text-sm text-blue-600 dark:text-blue-300">
-              Images, PDF, Word, Excel, ZIP...
+              Images, documents et vidéos MP4
             </p>
 
             <p className="text-xs text-blue-500 dark:text-blue-300">
-              10 éléments maximum · 10 Mo/image · 20 Mo/fichier
+              10 éléments maximum · 10 Mo/image · 20 Mo/document · 50 Mo/vidéo
             </p>
           </div>
         )}
