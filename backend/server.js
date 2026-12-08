@@ -83,6 +83,7 @@ const uploadFile = multer({
 }).single("file");
 
 const MAX_VIDEO_SIZE = 50 * 1000 * 1000; // 50 Mo
+const MAX_THUMBNAIL_SIZE = 100 * 1024; // 100 Ko
 
 const uploadVideo = multer({
   storage: multer.memoryStorage(),
@@ -90,18 +91,39 @@ const uploadVideo = multer({
 
   limits: {
     fileSize: MAX_VIDEO_SIZE,
+    files: 2,
   },
 
   fileFilter: (req, file, cb) => {
     const extension = path.extname(file.originalname).toLowerCase();
 
-    if (extension !== ".mp4" || file.mimetype !== "video/mp4") {
-      return cb(new Error("Format vidéo non autorisé (MP4 uniquement)"));
+    // Vidéo principale.
+    if (file.fieldname === "video") {
+      if (extension !== ".mp4" || file.mimetype !== "video/mp4") {
+        return cb(new Error("Format vidéo non autorisé (MP4 uniquement)"));
+      }
+
+      return cb(null, true);
     }
 
-    cb(null, true);
+    // Miniature JPEG.
+    if (file.fieldname === "thumbnail") {
+      if (
+        ![".jpg", ".jpeg"].includes(extension) ||
+        file.mimetype !== "image/jpeg"
+      ) {
+        return cb(new Error("Miniature invalide (JPEG uniquement)"));
+      }
+
+      return cb(null, true);
+    }
+
+    return cb(new Error("Champ de fichier non autorisé"));
   },
-}).single("video");
+}).fields([
+  { name: "video", maxCount: 1 },
+  { name: "thumbnail", maxCount: 1 },
+]);
 
 // Vérification élémentaire de la signature du fichier.
 // Elle ne remplace pas une analyse complète du contenu.
@@ -898,7 +920,23 @@ app.post(
   // Réception et validation initiale du fichier
   (req, res, next) => {
     uploadVideo(req, res, (error) => {
-      if (!error) return next();
+      if (!error) {
+        // Conserver req.file pour le middleware de quota existant.
+        req.file = req.files?.video?.[0] ?? null;
+
+        // Miniature facultative pour conserver la compatibilité.
+        req.thumbnailFile = req.files?.thumbnail?.[0] ?? null;
+
+        // Limiter la miniature à 100 Ko.
+        if (req.thumbnailFile && req.thumbnailFile.size > MAX_THUMBNAIL_SIZE) {
+          return res.status(413).json({
+            success: false,
+            error: "Miniature trop volumineuse (100 Ko maximum)",
+          });
+        }
+
+        return next();
+      }
 
       if (
         error instanceof multer.MulterError &&
@@ -950,6 +988,28 @@ app.post(
         });
       }
 
+      // Vérifier que la miniature est réellement un JPEG.
+      if (req.thumbnailFile) {
+        if (req.thumbnailFile.size === 0) {
+          return res.status(400).json({
+            success: false,
+            error: "La miniature est vide",
+          });
+        }
+
+        const { fileTypeFromBuffer } = await import("file-type");
+        const thumbnailType = await fileTypeFromBuffer(
+          req.thumbnailFile.buffer,
+        );
+
+        if (!thumbnailType || thumbnailType.mime !== "image/jpeg") {
+          return res.status(400).json({
+            success: false,
+            error: "La miniature doit être une image JPEG valide",
+          });
+        }
+      }
+
       // Client Supabase lié au compte connecté.
       const userSupabase = createClient(
         process.env.SUPABASE_URL,
@@ -983,9 +1043,14 @@ app.post(
         });
       }
 
-      // Générer un nom unique.
+      // Générer un nom unique pour la vidéo.
       const fileName = `${crypto.randomUUID()}.mp4`;
       const storagePath = `${req.user.id}/${fileName}`;
+
+      // La miniature est stockée dans le bucket d'images existant.
+      const thumbnailPath = req.thumbnailFile
+        ? `${req.user.id}/video-thumbnails/${crypto.randomUUID()}.jpg`
+        : null;
 
       // Enregistrer la vidéo dans Supabase Storage.
       const { error: uploadError } = await userSupabase.storage
@@ -1004,7 +1069,36 @@ app.post(
         });
       }
 
+      // Enregistrer la miniature si elle est fournie.
+      if (req.thumbnailFile) {
+        const { error: thumbnailUploadError } = await userSupabase.storage
+          .from("clipboard-images")
+          .upload(thumbnailPath, req.thumbnailFile.buffer, {
+            contentType: "image/jpeg",
+            upsert: false,
+          });
+
+        if (thumbnailUploadError) {
+          console.error("Erreur upload miniature :", thumbnailUploadError);
+
+          // La vidéo a déjà été envoyée : la retirer.
+          const { error: rollbackError } = await userSupabase.storage
+            .from("clipboard-videos")
+            .remove([storagePath]);
+
+          if (rollbackError) {
+            console.error("Erreur annulation upload vidéo :", rollbackError);
+          }
+
+          return res.status(500).json({
+            success: false,
+            error: "Impossible d'enregistrer la miniature",
+          });
+        }
+      }
+
       // Enregistrer les métadonnées dans PostgreSQL.
+
       const { data, error: databaseError } = await userSupabase
         .from("clipboard_items")
         .insert({
@@ -1014,21 +1108,38 @@ app.post(
           original_filename: req.file.originalname,
           mime_type: "video/mp4",
           file_size: req.file.size,
+          thumbnail_path: thumbnailPath,
+          thumbnail_size: req.thumbnailFile?.size ?? null,
           ...groupResult.fields,
         })
+
         .select()
         .single();
 
       if (databaseError) {
         console.error("Erreur BDD vidéo :", databaseError);
 
-        // Éviter de conserver une vidéo orpheline.
+        // Supprimer la vidéo si l'insertion en BDD échoue.
         const { error: cleanupError } = await userSupabase.storage
           .from("clipboard-videos")
           .remove([storagePath]);
 
         if (cleanupError) {
           console.error("Erreur nettoyage vidéo :", cleanupError);
+        }
+
+        // Supprimer également sa miniature.
+        if (thumbnailPath) {
+          const { error: thumbnailCleanupError } = await userSupabase.storage
+            .from("clipboard-images")
+            .remove([thumbnailPath]);
+
+          if (thumbnailCleanupError) {
+            console.error(
+              "Erreur nettoyage miniature :",
+              thumbnailCleanupError,
+            );
+          }
         }
 
         if (databaseError.message?.includes("STORAGE_QUOTA_EXCEEDED")) {
@@ -1355,7 +1466,7 @@ app.delete("/items/:id", async (req, res) => {
   // On récupère d'abord l'élément
   const { data: item, error: itemError } = await userSupabase
     .from("clipboard_items")
-    .select("id, type, storage_path")
+    .select("id, type, storage_path, thumbnail_path")
     .eq("id", req.params.id)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -1398,6 +1509,22 @@ app.delete("/items/:id", async (req, res) => {
     }
   }
 
+  // Supprimer également la miniature associée à la vidéo.
+  if (item.type === "video" && item.thumbnail_path) {
+    const { error: thumbnailError } = await userSupabase.storage
+      .from("clipboard-images")
+      .remove([item.thumbnail_path]);
+
+    if (thumbnailError) {
+      console.error("Erreur suppression miniature :", thumbnailError);
+
+      return res.status(500).json({
+        success: false,
+        error: "Impossible de supprimer la miniature de la vidéo",
+      });
+    }
+  }
+
   // Puis on supprime l'entrée BDD
   const { error: deleteError } = await userSupabase
     .from("clipboard_items")
@@ -1433,7 +1560,7 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
   // 1. Récupérer tous les éléments expirés
   const { data: expiredItems, error: selectError } = await adminSupabase
     .from("clipboard_items")
-    .select("id, type, storage_path")
+    .select("id, type, storage_path, thumbnail_path")
     .lte("expires_at", now);
 
   if (selectError) {
@@ -1515,6 +1642,30 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
     }
   }
 
+  // Récupérer les miniatures des vidéos expirées.
+  const thumbnailPaths = expiredItems
+    .filter((item) => item.type === "video" && item.thumbnail_path)
+    .map((item) => item.thumbnail_path);
+
+  // Supprimer les miniatures du bucket d'images.
+  if (thumbnailPaths.length > 0) {
+    const { error: thumbnailStorageError } = await adminSupabase.storage
+      .from("clipboard-images")
+      .remove(thumbnailPaths);
+
+    if (thumbnailStorageError) {
+      console.error(
+        "Erreur suppression miniatures expirées :",
+        thumbnailStorageError,
+      );
+
+      return res.status(500).json({
+        success: false,
+        error: "Impossible de supprimer les miniatures expirées",
+      });
+    }
+  }
+
   const { error: deleteError } = await adminSupabase
     .from("clipboard_items")
     .delete()
@@ -1533,6 +1684,7 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
     deletedImages: imagePaths.length,
     deletedFiles: filePaths.length,
     deletedVideos: videoPaths.length,
+    deletedThumbnails: thumbnailPaths.length,
     message: "Nettoyage terminé",
   });
 });
