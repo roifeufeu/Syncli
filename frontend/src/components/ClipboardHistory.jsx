@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import HistoryImageViewer from "./HistoryImageViewer";
+import HistoryVideoViewer from "./HistoryVideoViewer";
 import GroupedHistoryCard from "./GroupedHistoryCard";
 import { groupHistoryItems } from "../lib/groupHistory";
 
@@ -89,6 +90,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
   const [draftText, setDraftText] = useState("");
   const [savingId, setSavingId] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
+  const [previewVideo, setPreviewVideo] = useState(null);
 
   // Partager les éléments avec App pour calculer le stockage localement.
   useEffect(() => {
@@ -954,7 +956,15 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
                   /* Carte VIDÉO */
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                     {/* Miniature générée à partir de la vidéo */}
-                    <div className="relative flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-zinc-800 sm:h-32 sm:w-44">
+
+                    {/* Miniature vidéo cliquable */}
+                    <button
+                      type="button"
+                      onClick={() => setPreviewVideo(item)}
+                      disabled={!item.video_url}
+                      aria-label={`Lire ${item.original_filename || "la vidéo"}`}
+                      className="relative flex h-48 w-full shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-slate-100 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70 sm:h-32 sm:w-44 dark:bg-zinc-800"
+                    >
                       {item.thumbnail_url ? (
                         <>
                           <img
@@ -984,7 +994,7 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
                           </div>
                         </div>
                       )}
-                    </div>
+                    </button>
 
                     {/* Informations de la vidéo */}
                     <div className="min-w-0 flex-1">
@@ -1201,6 +1211,13 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
           }
         }}
         deletingId={deletingId}
+      />
+
+      {/* Visionneuse des vidéos de l'historique */}
+      <HistoryVideoViewer
+        video={previewVideo}
+        onClose={() => setPreviewVideo(null)}
+        onDownload={downloadFile}
       />
     </div>
   );
