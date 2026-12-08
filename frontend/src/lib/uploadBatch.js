@@ -1,4 +1,5 @@
 import { prepareUploadQueue, appendGroupFields } from "./uploadGrouping";
+import { createVideoThumbnail } from "./videoThumbnail";
 
 /**
  * Envoyer une sélection contenant des images,
@@ -36,6 +37,20 @@ export async function sendUploadBatch(items, accessToken, apiUrl) {
     appendGroupFields(formData, item);
 
     try {
+      // Générer la miniature depuis la vidéo locale.
+      // Aucun téléchargement depuis Supabase n'est nécessaire.
+      if (item.kind === "video") {
+        try {
+          const thumbnail = await createVideoThumbnail(item.file);
+
+          // Le backend attend le champ "thumbnail".
+          formData.append("thumbnail", thumbnail, thumbnail.name);
+        } catch (error) {
+          // Si la miniature échoue, l'envoi vidéo reste possible.
+          console.warn("[Syncli] Impossible de générer la miniature :", error);
+        }
+      }
+
       const response = await fetch(`${apiUrl}${endpoint}`, {
         method: "POST",
         headers: {

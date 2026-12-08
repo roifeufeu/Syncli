@@ -13,6 +13,8 @@ import {
   X,
   FileText,
   Image as ImageIcon,
+  Video,
+  Play,
   Trash2,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -936,6 +938,92 @@ function ClipboardHistory({ refreshKey, onItemsChange, storageUserId }) {
                             disabled={deletingId !== null}
                             onClick={() => deleteItem(item.id)}
                             aria-label="Supprimer l'élément"
+                            className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                          >
+                            {deletingId === item.id ? (
+                              <Loader2 size={17} className="animate-spin" />
+                            ) : (
+                              <Trash2 size={17} />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : item.type === "video" ? (
+                  /* Carte VIDÉO */
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                    {/* Miniature générée à partir de la vidéo */}
+                    <div className="relative flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-zinc-800 sm:h-32 sm:w-44">
+                      {item.thumbnail_url ? (
+                        <>
+                          <img
+                            src={item.thumbnail_url}
+                            alt={`Miniature de ${item.original_filename || "la vidéo"}`}
+                            loading="lazy"
+                            className="h-full w-full object-contain"
+                          />
+
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/45 shadow-sm backdrop-blur-[1px]">
+                              <Play
+                                size={20}
+                                className="ml-0.5 text-white"
+                                fill="currentColor"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/15 dark:bg-black/25">
+                            <Video
+                              size={30}
+                              className="text-blue-600 dark:text-blue-400"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Informations de la vidéo */}
+                    <div className="min-w-0 flex-1">
+                      <p className="break-all font-medium text-slate-900 dark:text-zinc-100">
+                        {item.original_filename || "Vidéo"}
+                      </p>
+
+                      <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">
+                        MP4 · {sizeLabel(item.file_size)}
+                      </p>
+
+                      {/* Dates et actions */}
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-zinc-400">
+                          <span>{ageLabel(item.created_at)}</span>
+                          <span>{expirationLabel(item.expires_at)}</span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadFile(
+                                item.video_url,
+                                item.original_filename,
+                              )
+                            }
+                            disabled={!item.video_url}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                          >
+                            <Download size={16} />
+                            Télécharger
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={deletingId !== null}
+                            onClick={() => deleteItem(item.id)}
+                            aria-label="Supprimer la vidéo"
                             className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                           >
                             {deletingId === item.id ? (

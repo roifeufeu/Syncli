@@ -1405,12 +1405,32 @@ app.get("/items/history", async (req, res) => {
         };
       }
 
+      // Générer une URL temporaire pour la miniature vidéo.
+      let thumbnailUrl = null;
+
+      if (item.type === "video" && item.thumbnail_path) {
+        const { data: thumbnailData, error: thumbnailError } =
+          await userSupabase.storage
+            .from("clipboard-images")
+            .createSignedUrl(item.thumbnail_path, 3600);
+
+        if (thumbnailError) {
+          console.error("Erreur génération URL miniature :", thumbnailError);
+        } else {
+          thumbnailUrl = thumbnailData.signedUrl;
+        }
+      }
+
+      // Retourner les URLs adaptées au type de fichier.
       return {
         ...item,
         ...(item.type === "image"
           ? { image_url: data.signedUrl }
           : item.type === "video"
-            ? { video_url: data.signedUrl }
+            ? {
+                video_url: data.signedUrl,
+                thumbnail_url: thumbnailUrl,
+              }
             : { file_url: data.signedUrl }),
       };
     }),
