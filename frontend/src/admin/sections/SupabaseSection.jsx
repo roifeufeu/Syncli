@@ -105,6 +105,15 @@ function SupabaseSection() {
   const totalBytes = stats?.totalBytes ?? 0;
   const totalFiles = stats?.totalFiles ?? 0;
 
+  const hasSnapshot = Boolean(stats?.updatedAt);
+
+  const formattedUpdatedAt = hasSnapshot
+    ? new Intl.DateTimeFormat("fr-FR", {
+        dateStyle: "long",
+        timeStyle: "short",
+      }).format(new Date(stats.updatedAt))
+    : null;
+
   const quotaPercentage = (totalBytes / SUPABASE_STORAGE_LIMIT) * 100;
 
   const quotaBarWidth = Math.min(100, quotaPercentage);
@@ -130,9 +139,21 @@ function SupabaseSection() {
     <div className="mt-6 space-y-5">
       {/* Actualisation */}
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-500 dark:text-zinc-400">
-          Données de tous les comptes Syncli
-        </p>
+        <div className="space-y-1">
+          <p className="text-sm text-slate-500 dark:text-zinc-400">
+            Données de tous les comptes Syncli
+          </p>
+
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Actualisation automatique toutes les 12 heures
+          </p>
+
+          {hasSnapshot && (
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Dernier relevé : {formattedUpdatedAt}
+            </p>
+          )}
+        </div>
 
         <button
           type="button"
@@ -163,7 +184,22 @@ function SupabaseSection() {
         </p>
       )}
 
-      {stats && (
+      {stats && !hasSnapshot && !loading && (
+        <div className="rounded-xl border border-slate-200 p-6 text-center dark:border-zinc-700">
+          <Database size={28} className="mx-auto mb-3 text-slate-400" />
+
+          <p className="font-medium text-slate-900 dark:text-zinc-50">
+            Aucun relevé disponible
+          </p>
+
+          <p className="mt-2 text-sm text-slate-500 dark:text-zinc-400">
+            Les statistiques seront disponibles après la première exécution de
+            la maintenance automatique.
+          </p>
+        </div>
+      )}
+
+      {stats && hasSnapshot && (
         <>
           {/* Statistiques principales */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
