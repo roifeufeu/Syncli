@@ -8,6 +8,7 @@ const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const { getStorageUsage, requireStorageQuota } = require("./storageQuota");
 const { prepareGroupData } = require("./grouping");
+const { saveStorageStats, getLatestStorageStats } = require("./storageStats");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -244,70 +245,18 @@ app.get(
   requireAdmin,
   async (req, res) => {
     try {
-      const PAGE_SIZE = 1000;
-      let offset = 0;
+      const stats = await getLatestStorageStats(adminSupabase);
 
-      const stats = {
-        totalBytes: 0,
-        totalFiles: 0,
-        images: {
-          count: 0,
-          bytes: 0,
-        },
-        documents: {
-          count: 0,
-          bytes: 0,
-        },
-        videos: {
-          count: 0,
-          bytes: 0,
-        },
-      };
-
-      // Lire les fichiers par lots pour éviter la limite
-      // de résultats par requête de Supabase.
-      while (true) {
-        const { data: items, error } = await adminSupabase
-          .from("clipboard_items")
-          .select("id, type, file_size, thumbnail_size")
-          .in("type", ["image", "file", "video"])
-          .order("id", { ascending: true })
-          .range(offset, offset + PAGE_SIZE - 1);
-
-        if (error) {
-          throw error;
-        }
-
-        const batch = items ?? [];
-
-        for (const item of batch) {
-          const fileBytes = Math.max(0, Number(item.file_size) || 0);
-
-          // Ajouter la taille de la miniature éventuelle.
-          const thumbnailBytes = Math.max(0, Number(item.thumbnail_size) || 0);
-
-          const bytes = fileBytes + thumbnailBytes;
-
-          const category =
-            item.type === "image"
-              ? stats.images
-              : item.type === "video"
-                ? stats.videos
-                : stats.documents;
-
-          category.count += 1;
-          category.bytes += bytes;
-
-          // Une vidéo et sa miniature représentent un élément.
-          stats.totalFiles += 1;
-          stats.totalBytes += bytes;
-        }
-
-        if (batch.length < PAGE_SIZE) {
-          break;
-        }
-
-        offset += PAGE_SIZE;
+      if (!stats) {
+        return res.json({
+          success: true,
+          updatedAt: null,
+          totalBytes: 0,
+          totalFiles: 0,
+          images: { count: 0, bytes: 0 },
+          documents: { count: 0, bytes: 0 },
+          videos: { count: 0, bytes: 0 },
+        });
       }
 
       return res.json({
@@ -1605,10 +1554,22 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
   }
 
   if (!expiredItems || expiredItems.length === 0) {
+    try {
+      await saveStorageStats(adminSupabase);
+    } catch (error) {
+      console.error("Erreur enregistrement statistiques :", error);
+
+      return res.status(500).json({
+        success: false,
+        error: "Impossible d'enregistrer les statistiques",
+      });
+    }
+
     return res.json({
       success: true,
       deleted: 0,
-      message: "Aucun élément expiré",
+      statsSaved: true,
+      message: "Aucun élément expiré, statistiques enregistrées",
     });
   }
 
@@ -1712,6 +1673,18 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
     });
   }
 
+  try {
+    await saveStorageStats(adminSupabase);
+  } catch (error) {
+    console.error("Erreur enregistrement statistiques :", error);
+
+    return res.status(500).json({
+      success: false,
+      deleted: expiredItems.length,
+      error: "Nettoyage terminé, mais statistiques non enregistrées",
+    });
+  }
+
   res.json({
     success: true,
     deleted: expiredItems.length,
@@ -1719,7 +1692,8 @@ app.post("/maintenance/cleanup-expired", async (req, res) => {
     deletedFiles: filePaths.length,
     deletedVideos: videoPaths.length,
     deletedThumbnails: thumbnailPaths.length,
-    message: "Nettoyage terminé",
+    statsSaved: true,
+    message: "Nettoyage terminé, statistiques enregistrées",
   });
 });
 

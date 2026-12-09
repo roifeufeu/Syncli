@@ -1,0 +1,73 @@
+﻿+---frontend
+|   +---src
+|   |   +---components
+|   |   |   +---PasswordReset.jsx
+|   |   |   +---PasswordRecovery.jsx
+|   |   |   +---HistoryVideoViewer.jsx
+|   |   |   +---SelectedDocuments.jsx
+|   |   |   +---StorageUsage.jsx
+|   |   |   +---SendClipboard.jsx
+|   |   |   +---SelectedVideos.jsx
+|   |   |   +---HistoryImageViewer.jsx
+|   |   |   +---Footer.css
+|   |   |   +---ClipboardHistory.jsx
+|   |   |   +---AuthModal.jsx
+|   |   |   +---Footer.jsx
+|   |   |   +---Header.jsx
+|   |   |   +---GroupedHistoryCard.jsx
+|   |   |   \---GroupCarousel.jsx
+|   |   +---lib
+|   |   |   +---uploadBatch.js
+|   |   |   +---uploadGrouping.js
+|   |   |   +---videoThumbnail.js
+|   |   |   +---groupHistory.js
+|   |   |   +---oauthDraft.js
+|   |   |   \---supabase.js
+|   |   +---admin
+|   |   |   +---sections
+|   |   |   |   \---SupabaseSection.jsx
+|   |   |   \---AdminPage.jsx
+|   |   +---assets
+|   |   |   +---vite.svg
+|   |   |   +---react.svg
+|   |   |   \---hero.png
+|   |   +---main.jsx
+|   |   +---theme-context.js
+|   |   +---ThemeProvider.jsx
+|   |   +---App.css
+|   |   +---App.jsx
+|   |   \---index.css
+|   +---public
+|   |   +---icons
+|   |   |   +---icon-maskable-512.png
+|   |   |   +---icon-512.png
+|   |   |   \---icon-192.png
+|   |   +---manifest.webmanifest
+|   |   +---sw.js
+|   |   +---syncli-favicon.png
+|   |   +---logo1.png
+|   |   +---favicon.svg
+|   |   +---icons.svg
+|   |   \---logo.png
+|   +---package.json
+|   +---package-lock.json
+|   +---vite.config.js
+|   +---README.md
+|   +---.gitignore
+|   +---.env
+|   +---index.html
+|   \---eslint.config.js
++---backend
+|   +---config
+|   |   \---supabase.js
+|   +---package.json
+|   +---server.js
+|   +---storageQuota.js
+|   +---.env
+|   +---grouping.js
+|   \---package-lock.json
++---.github
+|   \---workflows
+|       \---cleanup.yml
++---README.md
+\---.gitignore
