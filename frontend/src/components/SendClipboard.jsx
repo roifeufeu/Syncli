@@ -56,7 +56,13 @@ function SendClipboard({
   const [images, setImages] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [videos, setVideos] = useState([]);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+
+    return params.has("shareError")
+      ? "Impossible de recevoir les fichiers partagés."
+      : "";
+  });
   const [isSending, setIsSending] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
 
@@ -215,48 +221,53 @@ function SendClipboard({
     documentInputRef.current?.click();
   };
 
-  const addDocuments = (files) => {
-    if (sendingRef.current || files.length === 0) return;
+  const addDocuments = useCallback(
+    (files) => {
+      if (sendingRef.current || files.length === 0) return;
 
-    const previous = documentsRef.current;
+      const previous = documentsRef.current;
 
-    if (
-      imagesRef.current.length +
-        previous.length +
-        videosRef.current.length +
-        files.length >
-      MAX_FILES
-    ) {
-      setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
-      return;
-    }
+      if (
+        imagesRef.current.length +
+          previous.length +
+          videosRef.current.length +
+          files.length >
+        MAX_FILES
+      ) {
+        setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
+        return;
+      }
 
-    const invalid = files.find((file) => {
-      const extension = file.name.split(".").pop().toLowerCase();
-      return !ALLOWED_DOCUMENT_EXTENSIONS.includes(extension);
-    });
+      const invalid = files.find((file) => {
+        const extension = file.name.split(".").pop().toLowerCase();
+        return !ALLOWED_DOCUMENT_EXTENSIONS.includes(extension);
+      });
 
-    if (invalid) {
-      setMessage(`Format de fichier non autorisé : ${invalid.name}`);
-      return;
-    }
+      if (invalid) {
+        setMessage(`Format de fichier non autorisé : ${invalid.name}`);
+        return;
+      }
 
-    const tooLarge = files.find((file) => file.size > MAX_DOCUMENT_SIZE);
+      const tooLarge = files.find((file) => file.size > MAX_DOCUMENT_SIZE);
 
-    if (tooLarge) {
-      setMessage(`Fichier trop volumineux : ${tooLarge.name} (20 Mo maximum).`);
-      return;
-    }
+      if (tooLarge) {
+        setMessage(
+          `Fichier trop volumineux : ${tooLarge.name} (20 Mo maximum).`,
+        );
+        return;
+      }
 
-    const newDocuments = files.map((file) => ({
-      id: crypto.randomUUID(),
-      file,
-      selectionOrder: selectionOrderRef.current++,
-    }));
+      const newDocuments = files.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        selectionOrder: selectionOrderRef.current++,
+      }));
 
-    updateDocuments([...previous, ...newDocuments]);
-    setMessage("");
-  };
+      updateDocuments([...previous, ...newDocuments]);
+      setMessage("");
+    },
+    [updateDocuments],
+  );
 
   const handleDocumentChange = (event) => {
     addDocuments(Array.from(event.target.files || []));
@@ -290,53 +301,60 @@ function SendClipboard({
   };
 
   // Ajouter des vidéos à la sélection existante.
-  const addVideos = (files) => {
-    if (sendingRef.current || files.length === 0) return;
+  const addVideos = useCallback(
+    (files) => {
+      if (sendingRef.current || files.length === 0) return;
 
-    const previous = videosRef.current;
+      const previous = videosRef.current;
 
-    // Même limite globale que pour les images et documents.
-    const currentCount =
-      imagesRef.current.length + documentsRef.current.length + previous.length;
+      // Même limite globale que pour les images et documents.
+      const currentCount =
+        imagesRef.current.length +
+        documentsRef.current.length +
+        previous.length;
 
-    if (currentCount + files.length > MAX_FILES) {
-      setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
-      return;
-    }
+      if (currentCount + files.length > MAX_FILES) {
+        setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
+        return;
+      }
 
-    // Accepter uniquement les fichiers MP4.
-    const invalid = files.find((file) => {
-      const extension = file.name.split(".").pop().toLowerCase();
+      // Accepter uniquement les fichiers MP4.
+      const invalid = files.find((file) => {
+        const extension = file.name.split(".").pop().toLowerCase();
 
-      return extension !== "mp4" || file.type !== ALLOWED_VIDEO_TYPE;
-    });
+        return extension !== "mp4" || file.type !== ALLOWED_VIDEO_TYPE;
+      });
 
-    if (invalid) {
-      setMessage(
-        `Format vidéo non autorisé : ${invalid.name} (MP4 uniquement).`,
-      );
-      return;
-    }
+      if (invalid) {
+        setMessage(
+          `Format vidéo non autorisé : ${invalid.name} (MP4 uniquement).`,
+        );
+        return;
+      }
 
-    // Vérifier la taille de chaque vidéo.
-    const tooLarge = files.find((file) => file.size > MAX_VIDEO_SIZE);
+      // Vérifier la taille de chaque vidéo.
+      const tooLarge = files.find((file) => file.size > MAX_VIDEO_SIZE);
 
-    if (tooLarge) {
-      setMessage(`Vidéo trop volumineuse : ${tooLarge.name} (50 Mo maximum).`);
-      return;
-    }
+      if (tooLarge) {
+        setMessage(
+          `Vidéo trop volumineuse : ${tooLarge.name} (50 Mo maximum).`,
+        );
+        return;
+      }
 
-    // Créer les aperçus locaux.
-    const newVideos = files.map((file) => ({
-      id: crypto.randomUUID(),
-      file,
-      previewUrl: URL.createObjectURL(file),
-      selectionOrder: selectionOrderRef.current++,
-    }));
+      // Créer les aperçus locaux.
+      const newVideos = files.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        selectionOrder: selectionOrderRef.current++,
+      }));
 
-    updateVideos([...previous, ...newVideos]);
-    setMessage("");
-  };
+      updateVideos([...previous, ...newVideos]);
+      setMessage("");
+    },
+    [updateVideos],
+  );
 
   // Sélection depuis le bouton Vidéos.
   const handleVideoChange = (event) => {
@@ -530,6 +548,87 @@ function SendClipboard({
     }
   };
 
+  const addFiles = useCallback(
+    (droppedFiles) => {
+      if (sendingRef.current) return;
+
+      if (droppedFiles.length === 0) return;
+
+      // Vérifier la limite globale des trois catégories.
+      const currentCount =
+        imagesRef.current.length +
+        documentsRef.current.length +
+        videosRef.current.length;
+
+      if (currentCount + droppedFiles.length > MAX_FILES) {
+        setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
+        return;
+      }
+
+      // Valider tous les fichiers avant de modifier la sélection.
+      for (const file of droppedFiles) {
+        const extension = file.name.split(".").pop().toLowerCase();
+
+        if (file.type.startsWith("image/")) {
+          // Images : JPG, PNG, WebP et GIF.
+          if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+            setMessage(`Format d'image non autorisé : ${file.name}`);
+            return;
+          }
+
+          if (file.size > MAX_IMAGE_SIZE) {
+            setMessage(
+              `Image trop volumineuse : ${file.name} (10 Mo maximum).`,
+            );
+            return;
+          }
+        } else if (extension === "mp4" || file.type.startsWith("video/")) {
+          // Vidéos : MP4 uniquement.
+          if (extension !== "mp4" || file.type !== ALLOWED_VIDEO_TYPE) {
+            setMessage(
+              `Format vidéo non autorisé : ${file.name} (MP4 uniquement).`,
+            );
+            return;
+          }
+
+          if (file.size > MAX_VIDEO_SIZE) {
+            setMessage(
+              `Vidéo trop volumineuse : ${file.name} (50 Mo maximum).`,
+            );
+            return;
+          }
+        } else {
+          // Documents classiques.
+          if (!ALLOWED_DOCUMENT_EXTENSIONS.includes(extension)) {
+            setMessage(`Format de fichier non autorisé : ${file.name}`);
+            return;
+          }
+
+          if (file.size > MAX_DOCUMENT_SIZE) {
+            setMessage(
+              `Fichier trop volumineux : ${file.name} (20 Mo maximum).`,
+            );
+            return;
+          }
+        }
+      }
+
+      // Ajouter les fichiers dans l'ordre exact du dépôt.
+      for (const file of droppedFiles) {
+        const extension = file.name.split(".").pop().toLowerCase();
+
+        if (file.type.startsWith("image/")) {
+          addImages([file]);
+        } else if (extension === "mp4") {
+          addVideos([file]);
+        } else {
+          addDocuments([file]);
+        }
+      }
+    },
+    [addImages, addVideos, addDocuments],
+  );
+
   const handleDrop = (event) => {
     if (!isFileDrag(event)) return;
 
@@ -538,78 +637,87 @@ function SendClipboard({
     dragCounterRef.current = 0;
     setIsDraggingFiles(false);
 
-    if (sendingRef.current) return;
+    addFiles(Array.from(event.dataTransfer.files));
+  };
 
-    const droppedFiles = Array.from(event.dataTransfer.files);
+  useEffect(() => {
+    if (!draftReady || isSending) return;
 
-    if (droppedFiles.length === 0) return;
+    const url = new URL(window.location.href);
 
-    // Vérifier la limite globale des trois catégories.
-    const currentCount =
-      imagesRef.current.length +
-      documentsRef.current.length +
-      videosRef.current.length;
+    const shareId = url.searchParams.get("shared");
+    const shareError = url.searchParams.get("shareError");
 
-    if (currentCount + droppedFiles.length > MAX_FILES) {
-      setMessage(`Vous pouvez sélectionner ${MAX_FILES} éléments maximum.`);
+    let active = true;
+
+    const cleanUrl = () => {
+      url.searchParams.delete("shared");
+      url.searchParams.delete("shareError");
+
+      window.history.replaceState(window.history.state, "", url.href);
+    };
+
+    if (shareError) {
+      cleanUrl();
       return;
     }
 
-    // Valider tous les fichiers avant de modifier la sélection.
-    for (const file of droppedFiles) {
-      const extension = file.name.split(".").pop().toLowerCase();
+    if (!shareId) return;
 
-      if (file.type.startsWith("image/")) {
-        // Images : JPG, PNG, WebP et GIF.
-        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-          setMessage(`Format d'image non autorisé : ${file.name}`);
-          return;
-        }
+    const restoreSharedFiles = async () => {
+      try {
+        const cache = await caches.open("syncli-shared-files");
 
-        if (file.size > MAX_IMAGE_SIZE) {
-          setMessage(`Image trop volumineuse : ${file.name} (10 Mo maximum).`);
-          return;
-        }
-      } else if (extension === "mp4" || file.type.startsWith("video/")) {
-        // Vidéos : MP4 uniquement.
-        if (extension !== "mp4" || file.type !== ALLOWED_VIDEO_TYPE) {
-          setMessage(
-            `Format vidéo non autorisé : ${file.name} (MP4 uniquement).`,
-          );
+        const cacheKey = new URL(
+          `/__syncli-share/${encodeURIComponent(shareId)}`,
+          window.location.origin,
+        ).href;
+
+        const response = await cache.match(cacheKey);
+
+        if (!active) return;
+
+        if (!response) {
+          setMessage("Les fichiers partagés sont indisponibles.");
+          cleanUrl();
           return;
         }
 
-        if (file.size > MAX_VIDEO_SIZE) {
-          setMessage(`Vidéo trop volumineuse : ${file.name} (50 Mo maximum).`);
-          return;
-        }
-      } else {
-        // Documents classiques.
-        if (!ALLOWED_DOCUMENT_EXTENSIONS.includes(extension)) {
-          setMessage(`Format de fichier non autorisé : ${file.name}`);
-          return;
+        const formData = await response.formData();
+
+        const files = formData
+          .getAll("files")
+          .filter((file) => file instanceof File);
+
+        if (!active || sendingRef.current) return;
+
+        if (files.length === 0) {
+          setMessage("Aucun fichier reçu.");
+        } else {
+          // Réutiliser la validation habituelle.
+          addFiles(files);
         }
 
-        if (file.size > MAX_DOCUMENT_SIZE) {
-          setMessage(`Fichier trop volumineux : ${file.name} (20 Mo maximum).`);
-          return;
+        // Éviter de restaurer le partage une seconde fois.
+        cleanUrl();
+
+        // Supprimer la copie locale temporaire.
+        await cache.delete(cacheKey);
+      } catch (error) {
+        console.error("[Syncli] Réception du partage :", error);
+
+        if (active) {
+          setMessage("Impossible de récupérer les fichiers. Réessaie.");
         }
       }
-    }
+    };
 
-    // Ajouter les fichiers dans l'ordre exact du dépôt.
-    for (const file of droppedFiles) {
-      const extension = file.name.split(".").pop().toLowerCase();
+    void restoreSharedFiles();
 
-      if (file.type.startsWith("image/")) {
-        addImages([file]);
-      } else if (extension === "mp4") {
-        addVideos([file]);
-      } else {
-        addDocuments([file]);
-      }
-    }
-  };
+    return () => {
+      active = false;
+    };
+  }, [draftReady, isSending, addFiles]);
 
   const removeImage = (id) => {
     if (sendingRef.current) return;
