@@ -58,6 +58,7 @@ function SendClipboard({
   const [videos, setVideos] = useState([]);
   const [message, setMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
 
   const fileInputRef = useRef(null);
   const sendingRef = useRef(false);
@@ -103,15 +104,15 @@ function SendClipboard({
     setImages(nextImages);
   }, []);
 
-  const updateDocuments = (nextDocuments) => {
+  const updateDocuments = useCallback((nextDocuments) => {
     documentsRef.current = nextDocuments;
     setDocuments(nextDocuments);
-  };
+  }, []);
 
-  const updateVideos = (nextVideos) => {
+  const updateVideos = useCallback((nextVideos) => {
     videosRef.current = nextVideos;
     setVideos(nextVideos);
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -196,6 +197,10 @@ function SendClipboard({
         if (active) {
           setMessage("Impossible de restaurer le brouillon sauvegardé.");
         }
+      } finally {
+        if (active) {
+          setDraftReady(true);
+        }
       }
     };
 
@@ -204,7 +209,7 @@ function SendClipboard({
     return () => {
       active = false;
     };
-  }, [updateImages]);
+  }, [updateImages, updateDocuments, updateVideos]);
 
   const chooseDocument = () => {
     documentInputRef.current?.click();
