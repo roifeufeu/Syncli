@@ -60,9 +60,10 @@
 +---backend
 |   +---config
 |   |   \---supabase.js
-|   +---package.json
 |   +---server.js
 |   +---storageQuota.js
+|   +---storageStats.js
+|   +---package.json
 |   +---.env
 |   +---grouping.js
 |   \---package-lock.json
